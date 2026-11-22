@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Jobingo",
+  "version": "0.1.0",
+  "description": "Autofill job applications from your Jobingo profile, answer bank and CVs. You always click submit.",
+  "permissions": ["storage", "activeTab", "scripting", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Jobingo" },
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "run_at": "document_idle", "all_frames": true },
+    { "matches": ["http://*/*", "https://*/*"], "js": ["main-world.js"], "run_at": "document_idle", "all_frames": true, "world": "MAIN" }
+  ]
+}

@@ -1,0 +1,104 @@
+/**
+ * Service worker: the only place that talks to the Jobingo server (host_permissions bypass page CORS/CSP).
+ * Messages: {type:"api", path, method?, body?} → {ok, status, data} ; {type:"cv", id} → {ok, base64, filename, mime}
+ */
+
+import { runDiscovery } from "./discover";
+
+const DEFAULT_SERVER = "http://localhost:3100";
+
+async function config(): Promise<{ server: string; token: string }> {
+  const s = await chrome.storage.local.get(["server", "token"]);
+  return { server: String(s.server || DEFAULT_SERVER).replace(/\/+$/, ""), token: String(s.token || "") };
+}
+
+async function api(path: string, method = "GET", body?: unknown) {
+  const { server, token } = await config();
+  const res = await fetch(`${server}/api/ext/${path}`, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
+async function cv(id: number) {
+  const { server, token } = await config();
+  const res = await fetch(`${server}/api/ext/cv/${id}`, { headers: { authorization: `Bearer ${token}` } });
+  if (!res.ok) return { ok: false, status: res.status };
+  const buf = new Uint8Array(await res.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return {
+    ok: true,
+    base64: btoa(bin),
+    mime: res.headers.get("content-type") || "application/pdf",
+    filename: decodeURIComponent(res.headers.get("x-filename") || "resume.pdf"),
+  };
+}
+
+// ── apply queue: open top matches in background tabs and fill each one in the user's own browser ──
+
+/** Open the next n unapplied matches; each tab is filled once it loads. The user reviews and submits. */
+async function openQueue(n: number) {
+  const r = await api(`queue?n=${n + 20}`);
+  if (!r.ok) return { ok: false, text: String((r.data as { error?: string }).error ?? "Sign in first") };
+  const { opened = {} } = (await chrome.storage.local.get("opened")) as { opened?: Record<string, number> };
+  const weekAgo = Date.now() - 7 * 86_400_000;
+  for (const k of Object.keys(opened)) if (opened[k] < weekAgo) delete opened[k];
+  // Skip ones opened in the last week, so closing a tab without submitting doesn't reopen it every click.
+  const next = (r.data as { jobId: number; url: string }[]).filter((j) => !opened[j.jobId]).slice(0, n);
+  const { fillTabs = {} } = (await chrome.storage.session.get("fillTabs")) as { fillTabs?: Record<string, number> };
+  for (const j of next) {
+    const tab = await chrome.tabs.create({ url: j.url, active: false });
+    fillTabs[tab.id] = j.jobId;
+    opened[j.jobId] = Date.now();
+  }
+  await chrome.storage.session.set({ fillTabs });
+  await chrome.storage.local.set({ opened });
+  return { ok: true, text: next.length ? `Opened ${next.length} application(s). Each tab fills itself; review and click Submit.` : "No new matches above your minimum score." };
+}
+
+async function fillTab(tabId: number) {
+  const ask = () => chrome.tabs.sendMessage(tabId, { type: "fill" });
+  try {
+    await ask();
+  } catch {
+    await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["content.js"] }).catch(() => {});
+    await ask().catch(() => {});
+  }
+}
+
+chrome.tabs.onUpdated.addListener(async (tabId: number, info: { status?: string }) => {
+  if (info.status !== "complete") return;
+  const { fillTabs = {} } = (await chrome.storage.session.get("fillTabs")) as { fillTabs?: Record<string, number> };
+  if (!fillTabs[tabId]) return;
+  delete fillTabs[tabId];
+  await chrome.storage.session.set({ fillTabs });
+  setTimeout(() => void fillTab(tabId), 1500); // SPA forms (Ashby, Lever) render after load
+});
+
+chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method?: string; body?: unknown; id?: number; n?: number }, _sender: unknown, reply: (r: unknown) => void) => {
+  const p =
+    msg.type === "api"
+      ? api(msg.path!, msg.method, msg.body)
+      : msg.type === "cv"
+        ? cv(msg.id!)
+        : msg.type === "queue"
+          ? openQueue(Math.min(Math.max(msg.n ?? 5, 1), 20))
+          : msg.type === "discover"
+            ? runDiscovery(api, true).then((text) => ({ ok: true, text }))
+            : Promise.resolve({ ok: false, status: 400, data: { error: "unknown message" } });
+  p.then(reply, (err: unknown) => reply({ ok: false, status: 0, data: { error: `Can't reach Jobingo server: ${err instanceof Error ? err.message : String(err)}` } }));
+  return true; // async reply
+});
+
+// ── discovery: every 5 minutes, run due searches from this browser (user's IP + cookies) and post the jobs back ──
+chrome.alarms.get("discover", (a: unknown) => {
+  if (!a) chrome.alarms.create("discover", { delayInMinutes: 1, periodInMinutes: 5 });
+});
+chrome.alarms.onAlarm.addListener(async (a: { name: string }) => {
+  if (a.name !== "discover" || !(await config()).token) return;
+  await runDiscovery(api).catch((err: unknown) => console.warn("[jobingo] discovery failed", err));
+});

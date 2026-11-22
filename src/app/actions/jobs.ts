@@ -1,0 +1,131 @@
+"use server";
+
+import { and, eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { db, schema } from "@/db";
+import { autoApply } from "@/lib/apply/auto";
+import { findContactsForJob } from "@/lib/contacts";
+import { requireUserId } from "@/lib/current-user";
+import { draftEmailForJob } from "@/lib/email/compose";
+import { fail, ok, toFailure, type ActionResult } from "./result";
+
+const Status = z.enum(["new", "saved", "applying", "applied", "interview", "offer", "rejected", "hidden"]);
+
+async function ownedJobId(fd: FormData): Promise<{ userId: number; jobId: number } | null> {
+  const userId = await requireUserId();
+  const jobId = Number(fd.get("jobId"));
+  if (!Number.isInteger(jobId) || jobId <= 0) return null;
+  const [row] = await db
+    .select({ jobId: schema.userJobs.jobId })
+    .from(schema.userJobs)
+    .where(and(eq(schema.userJobs.userId, userId), eq(schema.userJobs.jobId, jobId)));
+  return row ? { userId, jobId } : null;
+}
+
+/** Other modules return varied shapes ({error}, {message}, counts…); turn any into one line. */
+function describe(r: unknown, fallback: string): ActionResult {
+  if (r && typeof r === "object") {
+    const o = r as Record<string, unknown>;
+    if (typeof o.error === "string" && o.error) return fail(o.error);
+    if (typeof o.message === "string" && o.message) return o.ok === false ? fail(o.message) : ok(o.message);
+    const parts = Object.entries(o)
+      .filter(([, v]) => typeof v === "number" || typeof v === "string" || typeof v === "boolean")
+      .map(([k, v]) => `${k}: ${v}`);
+    if (parts.length) return ok(`${fallback} (${parts.join(", ")})`);
+    if (Array.isArray(r)) return ok(`${fallback} (${r.length})`);
+  }
+  return ok(fallback);
+}
+
+export async function setJobStatus(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  try {
+    const owned = await ownedJobId(fd);
+    if (!owned) return fail("Job not found");
+    const status = Status.safeParse(fd.get("status"));
+    if (!status.success) return fail("Bad status");
+    await db
+      .update(schema.userJobs)
+      .set({ status: status.data, updatedAt: new Date(), ...(status.data === "applied" ? { appliedAt: new Date() } : {}) })
+      .where(and(eq(schema.userJobs.userId, owned.userId), eq(schema.userJobs.jobId, owned.jobId)));
+    revalidatePath(`/jobs/${owned.jobId}`);
+    revalidatePath("/jobs");
+    return ok(`Marked ${status.data}`);
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function setJobCv(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  try {
+    const owned = await ownedJobId(fd);
+    if (!owned) return fail("Job not found");
+    const cvId = Number(fd.get("cvId")) || null;
+    if (cvId) {
+      const [cv] = await db.select({ id: schema.cvs.id }).from(schema.cvs).where(and(eq(schema.cvs.id, cvId), eq(schema.cvs.userId, owned.userId)));
+      if (!cv) return fail("CV not found");
+    }
+    await db
+      .update(schema.userJobs)
+      .set({ cvId, updatedAt: new Date() })
+      .where(and(eq(schema.userJobs.userId, owned.userId), eq(schema.userJobs.jobId, owned.jobId)));
+    revalidatePath(`/jobs/${owned.jobId}`);
+    return ok("CV updated");
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function saveJobNotes(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  try {
+    const owned = await ownedJobId(fd);
+    if (!owned) return fail("Job not found");
+    await db
+      .update(schema.userJobs)
+      .set({ notes: String(fd.get("notes") ?? "").slice(0, 5000), updatedAt: new Date() })
+      .where(and(eq(schema.userJobs.userId, owned.userId), eq(schema.userJobs.jobId, owned.jobId)));
+    revalidatePath(`/jobs/${owned.jobId}`);
+    return ok("Notes saved");
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function findContactsAction(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  try {
+    const owned = await ownedJobId(fd);
+    if (!owned) return fail("Job not found");
+    const r = await findContactsForJob(owned.userId, owned.jobId);
+    revalidatePath(`/jobs/${owned.jobId}`);
+    return describe(r, "Contact search done");
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function draftEmailAction(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  try {
+    const owned = await ownedJobId(fd);
+    if (!owned) return fail("Job not found");
+    const contactId = Number(fd.get("contactId")) || undefined;
+    const r = await draftEmailForJob(owned.userId, owned.jobId, contactId);
+    revalidatePath(`/jobs/${owned.jobId}`);
+    if ("error" in r) return fail(r.error);
+    return ok(`Draft #${r.emailId} created. Review it in Cold email.`);
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function autoApplyAction(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  try {
+    const owned = await ownedJobId(fd);
+    if (!owned) return fail("Job not found");
+    const r = await autoApply(owned.userId, owned.jobId);
+    revalidatePath(`/jobs/${owned.jobId}`);
+    revalidatePath("/applications");
+    return describe(r, "Auto-apply finished");
+  } catch (err) {
+    return toFailure(err);
+  }
+}

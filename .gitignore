@@ -1,0 +1,18 @@
+node_modules
+.next
+out
+.env.local
+*.tsbuildinfo
+next-env.d.ts
+/playwright-report
+/test-results
+/screenshots
+/.playwright-mcp
+.env
+.env.*
+!.env.example
+
+# Jobingo
+/extension/dist
+/extension/node_modules
+screenshots/

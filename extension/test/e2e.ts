@@ -1,0 +1,175 @@
+/**
+ * End-to-end: real /api/ext logic (real DB, AI_MOCK) behind a tiny HTTP server, the built extension loaded in Chromium.
+ * Fills a local fixture form (and submits only that local fixture), then fills a real public Lever form WITHOUT submitting.
+ *   node extension/build.mjs && npx tsx extension/test/e2e.ts [--real-url <application url>]
+ */
+process.env.AI_MOCK = "true";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { and, eq } from "drizzle-orm";
+import { chromium } from "playwright";
+
+const { db, schema, sqlClient } = await import("@/db");
+const { createUser } = await import("@/lib/auth");
+const { issueToken } = await import("@/lib/ext/auth");
+const routes = {
+  "GET /api/ext/me": (u: number) => ({ id: u, username: "e2e" }),
+  "GET /api/ext/bundle": (u: number) => import("@/lib/ext/api").then((m) => m.getBundle(u)),
+  "POST /api/ext/pick-cv": (u: number, b: { title: string; description: string }) => import("@/lib/cv/pick").then((m) => m.pickCv(u, b)).then((pick) => ({ pick })),
+  "POST /api/ext/answer": (u: number, b: unknown) => import("@/lib/ext/api").then(async (m) => ({ answers: await m.answerQuestions(u, m.answerInput.parse(b)) })),
+  "POST /api/ext/answers": (u: number, b: unknown) => import("@/lib/ext/api").then(async (m) => ({ saved: await m.saveUserAnswers(u, m.answersInput.parse(b).pairs) })),
+  "POST /api/ext/applications": (u: number, b: unknown) => import("@/lib/ext/api").then((m) => m.recordApplication(u, m.applicationInput.parse(b))),
+  "GET /api/ext/queue": (u: number) => import("@/lib/ext/api").then((m) => m.applyQueue(u, 20)),
+  "GET /api/ext/discover": (u: number) => import("@/lib/ext/api").then((m) => m.discoverTasks(u, true)),
+  "POST /api/ext/discover": (u: number, b: unknown) => import("@/lib/ext/api").then((m) => m.ingestDiscovery(u, m.discoverInput.parse(b))),
+} as Record<string, (u: number, body: never) => unknown>;
+
+const realUrl = process.argv.includes("--real-url") ? process.argv[process.argv.indexOf("--real-url") + 1] : "https://jobs.lever.co/viget/97ce124c-70d8-4678-abcd-fee80309f191/apply";
+const ext = resolve("extension/dist");
+const fixture = readFileSync(resolve("extension/test/fixture.html"), "utf8");
+const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+
+const created = await createUser(`test_a8_${Date.now()}`, "password123");
+assert.ok("id" in created);
+const userId = created.id;
+const token = await issueToken(userId);
+await db
+  .update(schema.profiles)
+  .set({ fullName: "Ada Lovelace", email: "ada@example.dev", phone: "+1 555 0100", location: "Austin, TX, United States", links: { linkedin: "https://linkedin.com/in/ada" }, facts: { workAuthorization: "Yes", needsSponsorship: "No", gender: "Decline to self-identify" } })
+  .where(eq(schema.profiles.userId, userId));
+const [cv] = await db.insert(schema.cvs).values({ userId, label: "Engineering", targetRoles: "software engineer", filename: "ada-cv.pdf", mime: "application/pdf", content: pdf, keywords: ["software", "engineer"], isDefault: true }).returning();
+
+const server = createServer(async (req, res) => {
+  const path = (req.url ?? "").split("?")[0];
+  if (path === "/fixture.html") return res.writeHead(200, { "content-type": "text/html" }).end(fixture);
+  const auth = req.headers.authorization === `Bearer ${token}` ? userId : null;
+  const send = (s: number, b: unknown, h: Record<string, string> = {}) => res.writeHead(s, { "content-type": "application/json", ...h }).end(JSON.stringify(b));
+  if (!auth) return send(401, { error: "auth" });
+  if (path === `/api/ext/cv/${cv.id}`) return res.writeHead(200, { "content-type": "application/pdf", "x-filename": "ada-cv.pdf" }).end(pdf);
+  let body = "";
+  for await (const c of req) body += c;
+  const fn = routes[`${req.method} ${path}`];
+  if (!fn) return send(404, { error: path });
+  try {
+    send(200, await fn(auth, (body ? JSON.parse(body) : undefined) as never));
+  } catch (err) {
+    send(500, { error: String(err) });
+  }
+});
+await new Promise<void>((r) => server.listen(0, r));
+const port = (server.address() as { port: number }).port;
+const base = `http://localhost:${port}`;
+
+let queueJobId: number | null = null;
+const profileDir = mkdtempSync(join(tmpdir(), "jobingo-e2e-"));
+const ctx = await chromium.launchPersistentContext(profileDir, {
+  channel: "chromium",
+  headless: true,
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+});
+try {
+  const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent("serviceworker"));
+  await sw.evaluate(([server, token]) => chrome.storage.local.set({ server, token }), [base, token]);
+
+  // ── fixture ──
+  const page = await ctx.newPage();
+  await page.goto(`${base}/fixture.html`);
+  await page.locator("#jobingo-widget-host").waitFor({ state: "attached" });
+  await page.locator("#jobingo-widget-host button#f").click();
+  await page.locator("#jobingo-widget-host #m").filter({ hasText: /Filled/ }).waitFor({ timeout: 15_000 });
+  const status = await page.locator("#jobingo-widget-host #m").textContent();
+  const v = (sel: string) => page.locator(sel).inputValue();
+  assert.equal(await v("#first_name"), "Ada");
+  assert.equal(await v("#last_name"), "Lovelace");
+  assert.equal(await v("#email"), "ada@example.dev");
+  assert.equal(await v("#phone"), "+1 555 0100");
+  assert.equal(await v("[name=urls\\[LinkedIn\\]]"), "https://linkedin.com/in/ada");
+  assert.equal(await v("#auth"), "yes");
+  assert.equal(await page.locator("input[name=sponsor][value=no]").isChecked(), true);
+  assert.equal(await v("#gender"), "decline");
+  assert.equal(await v("#why"), "mock answer", "unknown textarea answered via /answer (AI mock)");
+  assert.equal(await v("#color"), "mock answer");
+  assert.equal(await page.locator("#react").inputValue(), "Ada Lovelace");
+  assert.equal(await page.evaluate(() => (window as unknown as { reactSeen: string }).reactSeen), "Ada Lovelace", "React-style listener saw the value");
+  assert.equal(await page.evaluate(() => (document.getElementById("resume") as HTMLInputElement).files?.[0]?.name), "ada-cv.pdf");
+  assert.equal(await v("#untouched"), "already typed", "never overwrites what the user typed");
+  console.log(`fixture: ${status}`);
+
+  // The user edits an answer, then submits the local fixture → learned + recorded.
+  await page.fill("#color", "Blue");
+  await page.click("#submit");
+  for (let i = 0; i < 50; i++) {
+    const rows = await db.select().from(schema.applications).where(eq(schema.applications.userId, userId));
+    if (rows.length) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  const learned = await db.select().from(schema.answers).where(eq(schema.answers.userId, userId));
+  assert.equal(learned.find((a) => a.question.startsWith("Favorite color"))?.answer, "Blue");
+  assert.equal(learned.find((a) => a.question.startsWith("Favorite color"))?.source, "user");
+  const [app] = await db.select().from(schema.applications).where(eq(schema.applications.userId, userId));
+  assert.equal(app.method, "extension");
+  assert.equal(app.cvId, cv.id);
+  console.log("fixture: submit learned answers + recorded application");
+
+  // ── apply queue: popup "Open and fill" opens the top match in a background tab and fills it ──
+  const { upsertJobs, linkUserJobs } = await import("@/lib/sources/store");
+  const [qJob] = await upsertJobs([{ source: "e2e", url: `${base}/fixture.html?job=${Date.now()}`, title: "Queue Test Engineer", company: "E2E Queue Co" }]);
+  queueJobId = qJob.id;
+  await linkUserJobs(userId, null, [qJob.id]);
+  await db.update(schema.userJobs).set({ score: 95 }).where(eq(schema.userJobs.jobId, qJob.id));
+  const extId = new URL(sw.url()).host;
+  const popup = await ctx.newPage();
+  await popup.goto(`chrome-extension://${extId}/popup.html`);
+  const tabOpened = ctx.waitForEvent("page", (p) => p.url().includes(`job=`));
+  await popup.locator("#n").selectOption("3");
+  await popup.locator("#queue").click();
+  await popup.locator("#msg").filter({ hasText: /Opened 1/ }).waitFor({ timeout: 15_000 });
+  const qTab = await tabOpened;
+  await qTab.waitForFunction(() => (document.getElementById("email") as HTMLInputElement | null)?.value === "ada@example.dev", null, { timeout: 20_000 });
+  assert.equal(await qTab.locator("#first_name").inputValue(), "Ada");
+  await popup.locator("#queue").click();
+  await popup.locator("#msg").filter({ hasText: /No new matches/ }).waitFor({ timeout: 15_000 });
+  console.log("queue: opened top match in a background tab and filled it; second click doesn't reopen it");
+
+  // ── discovery: popup "Find jobs now" fetches the search from this browser and posts the jobs back ──
+  assert.ok(await sw.evaluate(() => chrome.alarms.get("discover")), "5-minute discovery alarm registered");
+  await sw.evaluate(() => chrome.alarms.clear("discover")); // so it can't race the click below
+  const [search] = await db.insert(schema.searches).values({ userId, name: "e2e", keywords: "software engineer", remoteOnly: true, sources: ["remotive", "linkedin"] }).returning();
+  await popup.locator("#discover").click();
+  await popup.locator("#msg").filter({ hasText: /^Ran 1 search/ }).waitFor({ timeout: 200_000 });
+  const [ran] = await db.select().from(schema.searches).where(eq(schema.searches.id, search.id));
+  const linked = await db.select().from(schema.userJobs).where(and(eq(schema.userJobs.userId, userId), eq(schema.userJobs.searchId, search.id)));
+  console.log(`discover: ${await popup.locator("#msg").textContent()} | ${ran.lastResult}`);
+  assert.ok(ran.lastRunAt, "search marked run");
+  assert.ok(linked.length > 0, "jobs found in the browser were stored and linked");
+
+  // ── real public form, fill only ──
+  const real = await ctx.newPage();
+  await real.goto(realUrl, { waitUntil: "networkidle" });
+  await real.waitForTimeout(1500); // SPA hydration can re-mount the widget
+  await real.locator("#jobingo-widget-host").waitFor({ state: "attached", timeout: 20_000 });
+  await real.locator("#jobingo-widget-host button#f").click();
+  await real.locator("#jobingo-widget-host #m").filter({ hasText: /Filled|Sign in|Already/ }).waitFor({ timeout: 120_000 }).catch(async (e) => { console.log("widget says:", await real.locator("#jobingo-widget-host #m").textContent()); throw e; });
+  const realStatus = await real.locator("#jobingo-widget-host #m").textContent();
+  const values = await real.evaluate(() =>
+    [...document.querySelectorAll<HTMLInputElement>("[data-jobingo=filled]")].map((e) => `${e.name || e.id}=${e.type === "file" ? e.files?.[0]?.name : e.value || e.closest("[class*=control]")?.querySelector("[class*=single-value]")?.textContent || ""}`),
+  );
+  const missing = await real.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-jobingo=missing]")].map((e) => e.getAttribute("name") || e.id || e.tagName));
+  console.log(`real (${realUrl}): ${realStatus}\n  ${values.join("\n  ")}\n  missing: ${missing.join(", ")}`);
+  assert.ok(values.some((s) => s.includes("ada@example.dev")), "email filled on real form");
+  assert.ok(values.some((s) => s.includes("Ada Lovelace") || s.includes("Ada")), "name filled on real form");
+  // Greenhouse swaps the file input for a filename chip after upload, so check the page too.
+  const cvShown = values.some((s) => s.includes("ada-cv.pdf")) || (await real.locator("body").innerText()).includes("ada-cv.pdf");
+  assert.ok(cvShown, "CV attached on real form");
+  console.log("e2e: ok (real form NOT submitted)");
+} finally {
+  await ctx.close();
+  server.close();
+  rmSync(profileDir, { recursive: true, force: true });
+  if (queueJobId) await db.delete(schema.jobs).where(eq(schema.jobs.id, queueJobId));
+  await db.delete(schema.users).where(eq(schema.users.id, userId));
+  await sqlClient.end();
+}

@@ -1,0 +1,477 @@
+import { classifyField, pickOption, valueFor, type Bundle, type FieldKey } from "@/lib/apply/match";
+
+/**
+ * Fills application forms from the Jobingo profile. Order per field: profile/facts (free) → answer bank + ONE batched
+ * AI call on the server for everything left. Never submits: the user reviews and clicks submit. On submit, what the
+ * user actually sent is learned back into the answer bank.
+ */
+
+type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+interface Field {
+  /** Single control, or every radio in a group. */
+  els: Control[];
+  kind: "text" | "textarea" | "select" | "radio" | "file" | "combobox" | "checkbox";
+  label: string;
+  key: FieldKey | null;
+  options: string[];
+  required: boolean;
+}
+
+interface BundleRes extends Bundle {
+  cvs: { id: number; label: string }[];
+}
+
+const ATS_HOSTS = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|smartrecruiters\.com|workable\.com)$|^smartapply\.indeed\.com$/;
+/** Self-ID questions: never sent to AI; without a saved fact we choose "decline" (or leave it to the user). */
+const DEMOGRAPHIC = new Set<FieldKey>(["gender", "ethnicity", "veteran", "disability", "pronouns"]);
+const PROFILE_KEYS = new Set<FieldKey>(["firstName", "lastName", "fullName", "email", "phone", "location", "city", "country", "linkedin", "github", "portfolio", "website", "resume"]);
+
+// ── messaging ──────────────────────────────────────────────────────────────
+
+function send<T = unknown>(msg: Record<string, unknown>): Promise<{ ok: boolean; status: number; data: T } & Record<string, unknown>> {
+  return new Promise((resolve) => chrome.runtime.sendMessage(msg, resolve));
+}
+const api = <T = unknown>(path: string, method = "GET", body?: unknown) => send<T>({ type: "api", path, method, body });
+
+// ── field discovery ────────────────────────────────────────────────────────
+
+const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").replace(/\s*\*\s*$/, "").trim();
+
+function visible(el: Element): boolean {
+  const r = (el as HTMLElement).getBoundingClientRect();
+  const style = getComputedStyle(el);
+  // File inputs are often visually hidden behind a styled button; keep them.
+  if ((el as HTMLInputElement).type === "file") return style.display !== "none" || !!el.closest("label");
+  return r.width > 0 && r.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+}
+
+function textById(ids: string | null): string {
+  return (ids ?? "")
+    .split(/\s+/)
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" ");
+}
+
+/** Question text around a control: label[for], wrapping label, aria, then the nearest container's own text. */
+function labelFor(el: Element): string {
+  const id = el.getAttribute("id");
+  if (id) {
+    const l = document.querySelector(`label[for="${CSS.escape(id)}"]`);
+    if (l && clean(l.textContent)) return clean(l.textContent);
+  }
+  const wrap = el.closest("label");
+  if (wrap && clean(wrap.textContent)) return clean(wrap.textContent);
+  const aria = clean(textById(el.getAttribute("aria-labelledby"))) || clean(el.getAttribute("aria-label"));
+  if (aria) return aria;
+  return containerQuestion(el);
+}
+
+/** Walk up a few levels until a container has text of its own (Lever .application-label, Ashby, Workday). */
+function containerQuestion(el: Element): string {
+  let node: Element | null = el.parentElement;
+  for (let depth = 0; node && depth < 5; depth++, node = node.parentElement) {
+    const legend = node.querySelector(":scope > legend, :scope > label, :scope > [class*='label' i], :scope > [class*='question' i]");
+    if (legend && clean(legend.textContent)) return clean(legend.textContent).slice(0, 300);
+    const own = [...node.childNodes]
+      .filter((n) => n.nodeType === Node.TEXT_NODE || (n instanceof HTMLElement && !n.querySelector("input,select,textarea") && !/^(input|select|textarea|button)$/i.test(n.tagName)))
+      .map((n) => n.textContent ?? "")
+      .join(" ");
+    if (clean(own).length > 2) return clean(own).slice(0, 300);
+  }
+  return "";
+}
+
+function radioGroupLabel(radios: HTMLInputElement[]): string {
+  const fs = radios[0].closest("fieldset");
+  const legend = fs?.querySelector("legend");
+  if (legend && clean(legend.textContent)) return clean(legend.textContent);
+  const rg = radios[0].closest("[role=radiogroup]");
+  const aria = rg && (clean(textById(rg.getAttribute("aria-labelledby"))) || clean(rg.getAttribute("aria-label")));
+  if (aria) return aria;
+  // Common ancestor of all radios, then the text before the options.
+  let anc: Element | null = radios[0].parentElement;
+  while (anc && !radios.every((r) => anc!.contains(r))) anc = anc.parentElement;
+  return anc ? containerQuestion(anc) || clean(anc.textContent).slice(0, 200) : "";
+}
+
+function optionLabel(r: HTMLInputElement): string {
+  return clean(labelFor(r)) || r.value;
+}
+
+export function collectFields(root: ParentNode = document): Field[] {
+  const out: Field[] = [];
+  const radios = new Map<string, HTMLInputElement[]>();
+  const controls = root.querySelectorAll<Control>("input, select, textarea");
+  for (const el of controls) {
+    if (el.disabled || el.closest("#jobingo-widget-host")) continue;
+    const type = (el.getAttribute("type") ?? "text").toLowerCase();
+    if (el instanceof HTMLInputElement && /^(hidden|submit|button|image|reset|search|password)$/.test(type)) continue;
+    // Validation dummies (react-select's hidden "required" input) aren't questions.
+    if (!visible(el) || (el.getAttribute("aria-hidden") === "true" && el.tabIndex < 0)) continue;
+    if (el instanceof HTMLInputElement && type === "radio") {
+      const k = el.name || `__${out.length}`;
+      radios.set(k, [...(radios.get(k) ?? []), el]);
+      continue;
+    }
+    const label = labelFor(el);
+    const kind: Field["kind"] =
+      el instanceof HTMLSelectElement ? "select" : el instanceof HTMLTextAreaElement ? "textarea" : type === "file" ? "file" : type === "checkbox" ? "checkbox" : el.getAttribute("role") === "combobox" ? "combobox" : "text";
+    if (kind === "checkbox") continue; // consent / acknowledgement boxes are the user's call
+    const options = el instanceof HTMLSelectElement ? [...el.options].map((o) => clean(o.text)).filter(Boolean) : [];
+    out.push({
+      els: [el],
+      kind,
+      label,
+      options,
+      required: el.required || el.getAttribute("aria-required") === "true" || /\*\s*$/.test(label),
+      key: classifyField({ label, name: el.getAttribute("name"), id: el.id, placeholder: el.getAttribute("placeholder"), type, autocomplete: el.getAttribute("autocomplete"), options }),
+    });
+  }
+  for (const group of radios.values()) {
+    const label = radioGroupLabel(group);
+    const options = group.map(optionLabel);
+    out.push({ els: group, kind: "radio", label, options, required: group.some((r) => r.required), key: classifyField({ label, name: group[0].name, options }) });
+  }
+  return out.filter((f) => f.label || f.key);
+}
+
+// ── setting values (React/Vue safe) ────────────────────────────────────────
+
+function setNative(el: Control, value: string, blur = true) {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  // The native setter bypasses React's value tracker, so React sees a change and fires onChange.
+  Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+  for (const t of blur ? ["input", "change", "blur"] : ["input"]) el.dispatchEvent(new Event(t, { bubbles: true }));
+}
+
+/** react-select shows the chosen value in a sibling element; its <input> stays empty. */
+const comboValue = (el: Control) => clean(el.closest("[class*=control]")?.querySelector("[class*=single-value], [class*=singleValue], [class*=multi-value], [class*=multiValue]")?.textContent);
+
+const isEmpty = (f: Field) =>
+  f.kind === "combobox" ? !comboValue(f.els[0]) && !clean(f.els[0].value) : f.kind === "radio" ? !f.els.some((r) => (r as HTMLInputElement).checked) : f.kind === "file" ? !(f.els[0] as HTMLInputElement).files?.length : f.kind === "select" ? (f.els[0] as HTMLSelectElement).selectedIndex <= 0 || !clean((f.els[0] as HTMLSelectElement).value) : !clean(f.els[0].value);
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Options of an open combobox: its aria-controls listbox, else any visible [role=option]. */
+function comboOptions(el: HTMLInputElement): HTMLElement[] {
+  const list = document.getElementById(el.getAttribute("aria-controls") ?? "") ?? document.getElementById(el.getAttribute("aria-owns") ?? "");
+  return [...(list ?? document).querySelectorAll<HTMLElement>("[role=option]")].filter((o) => visible(o) && o.getAttribute("aria-disabled") !== "true");
+}
+
+function openCombo(el: HTMLInputElement) {
+  el.focus();
+  el.closest<HTMLElement>("[class*=control]")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+  el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", keyCode: 40, bubbles: true }));
+}
+
+const closeCombo = (el: HTMLInputElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
+
+async function waitOptions(el: HTMLInputElement, ms: number): Promise<HTMLElement[]> {
+  for (let t = 0; t < ms; t += 100) {
+    await sleep(100);
+    const o = comboOptions(el);
+    if (o.length) return o;
+  }
+  return [];
+}
+
+/** Ask main-world.ts (React fiber access) to act on a react-select. Null = not a react-select / no answer. */
+async function bridge(el: HTMLInputElement, req: { op: "options" | "select"; value?: string; query?: string }, ms = 6000): Promise<Record<string, unknown> | null> {
+  el.removeAttribute("data-jobingo-res");
+  el.setAttribute("data-jobingo-req", JSON.stringify(req));
+  el.dispatchEvent(new Event("jobingo-combo", { bubbles: true }));
+  for (let t = 0; t < ms; t += 50) {
+    const raw = el.getAttribute("data-jobingo-res");
+    if (raw) {
+      el.removeAttribute("data-jobingo-res");
+      const res = JSON.parse(raw) as Record<string, unknown>;
+      return res.noInstance ? null : res;
+    }
+    await sleep(50);
+  }
+  return null;
+}
+
+/** Option texts of a closed combobox. Async lists (cities, schools) return []. */
+async function readComboOptions(el: HTMLInputElement): Promise<string[]> {
+  const viaReact = await bridge(el, { op: "options" }, 500);
+  if (viaReact) return (viaReact.options as string[]) ?? [];
+  openCombo(el);
+  const opts = (await waitOptions(el, 600)).map((o) => clean(o.textContent)).slice(0, 60);
+  closeCombo(el);
+  return opts;
+}
+
+/** react-select & co: open and pick from the full list; else type to filter (async lists), then pick. */
+async function fillCombobox(el: HTMLInputElement, value: string): Promise<boolean> {
+  const tryPick = (opts: HTMLElement[]) => {
+    const pick = pickOption(value, opts.map((o) => clean(o.textContent)));
+    const hit = opts.find((o) => clean(o.textContent) === pick);
+    hit?.click();
+    return !!hit;
+  };
+  const viaReact = await bridge(el, { op: "select", value, query: value.split(",")[0].trim().slice(0, 40) });
+  if (viaReact) return !!viaReact.chosen;
+  openCombo(el);
+  if (tryPick(await waitOptions(el, 600))) return true;
+  // Type a short query: long values rarely match an autocomplete's own wording ("Austin, TX, United States").
+  setNative(el, value.split(",")[0].trim().slice(0, 40), false);
+  if (tryPick(await waitOptions(el, 3000))) return true;
+  setNative(el, "", false);
+  closeCombo(el);
+  return false;
+}
+
+/** Fill one field with a value. Returns true if something was set. */
+async function apply(f: Field, value: string): Promise<boolean> {
+  if (f.kind === "radio") {
+    const pick = pickOption(value, f.options);
+    const idx = pick ? f.options.indexOf(pick) : -1;
+    if (idx < 0) return false;
+    (f.els[idx] as HTMLInputElement).click();
+    return true;
+  }
+  if (f.kind === "select") {
+    const sel = f.els[0] as HTMLSelectElement;
+    const pick = pickOption(value, [...sel.options].map((o) => clean(o.text)));
+    const opt = [...sel.options].find((o) => clean(o.text) === pick);
+    if (!opt) return false;
+    setNative(sel, opt.value);
+    return true;
+  }
+  if (f.kind === "combobox") return fillCombobox(f.els[0] as HTMLInputElement, value);
+  setNative(f.els[0], value);
+  return true;
+}
+
+function mark(f: Field, state: "filled" | "missing") {
+  for (const el of f.kind === "radio" ? f.els.slice(0, 1).map((e) => e.closest("fieldset") ?? e.parentElement ?? e) : f.els) {
+    (el as HTMLElement).style.outline = state === "filled" ? "2px solid #22c55e" : "2px solid #f59e0b";
+    (el as HTMLElement).style.outlineOffset = "2px";
+    (el as HTMLElement).dataset.jobingo = state;
+  }
+}
+
+// ── page context ───────────────────────────────────────────────────────────
+
+function jsonLdBlobs(): string[] {
+  return [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => s.textContent ?? "").filter(Boolean);
+}
+
+/** Title/company/description of the job on this page, best effort. */
+function jobContext(): { title: string; company: string; location: string; description: string } {
+  for (const blob of jsonLdBlobs()) {
+    try {
+      const o = JSON.parse(blob);
+      const posting = [o, ...(o["@graph"] ?? [])].find((x) => x?.["@type"] === "JobPosting");
+      if (posting) {
+        const div = document.createElement("div");
+        div.innerHTML = String(posting.description ?? "");
+        return { title: String(posting.title ?? ""), company: String(posting.hiringOrganization?.name ?? ""), location: "", description: clean(div.textContent).slice(0, 4000) };
+      }
+    } catch {
+      // ignore
+    }
+  }
+  const q = (sel: string) => clean(document.querySelector(sel)?.textContent);
+  const host = location.hostname;
+  const company =
+    q(".job-details-jobs-unified-top-card__company-name, .topcard__org-name-link, [data-testid='inlineHeader-companyName'], [data-company-name], .company-name") ||
+    (/lever\.co$|greenhouse\.io$|ashbyhq\.com$/.test(host) ? location.pathname.split("/").filter(Boolean)[0] ?? "" : "") ||
+    clean(document.querySelector('meta[property="og:site_name"]')?.getAttribute("content"));
+  const title = q("h1") || clean(document.querySelector('meta[property="og:title"]')?.getAttribute("content")) || document.title;
+  const loc = q(".job-details-jobs-unified-top-card__bullet, .topcard__flavor--bullet, [data-testid='inlineHeader-companyLocation'], .location");
+  const main = document.querySelector("main, [role=main], #content, .content") ?? document.body;
+  return { title, company, location: loc, description: clean((main as HTMLElement).innerText).slice(0, 4000) };
+}
+
+// ── fill ───────────────────────────────────────────────────────────────────
+
+let bundle: BundleRes | null = null;
+let filledOnce = false;
+let filling = false;
+
+export async function fillPage(): Promise<string> {
+  if (filling) return "Already filling";
+  filling = true;
+  try {
+    if (!bundle) {
+      const r = await api<BundleRes & { error?: string }>("bundle");
+      if (!r?.ok) return r?.data?.error ?? "Sign in from the Jobingo popup first";
+      bundle = r.data;
+    }
+    const b = bundle!;
+    const fields = collectFields().filter(isEmpty);
+    const job = jobContext();
+    let filled = 0;
+    const unknown: Field[] = [];
+    for (const f of fields) {
+      if (f.kind === "file") {
+        if (f.key === "resume" && (await attachCv(f.els[0] as HTMLInputElement, job))) {
+          filled++;
+          mark(f, "filled");
+        }
+        continue;
+      }
+      const v = f.key ? valueFor(f.key, b) : null;
+      if (v && (await apply(f, v))) {
+        filled++;
+        mark(f, "filled");
+      } else if (f.key && DEMOGRAPHIC.has(f.key)) {
+        if (await apply(f, "Decline to answer")) {
+          filled++;
+          mark(f, "filled");
+        } else if (f.required) mark(f, "missing");
+      } else if (f.label) unknown.push(f);
+    }
+    // Comboboxes hide their options until opened; read them so the AI must pick a real one.
+    for (const f of unknown) if (f.kind === "combobox" && !f.options.length) f.options = await readComboOptions(f.els[0] as HTMLInputElement);
+    if (unknown.length) {
+      const r = await api<{ answers: Record<string, string> }>("answer", "POST", {
+        questions: unknown.slice(0, 60).map((f) => ({ question: f.label, type: f.kind, options: f.options.length ? f.options : undefined })),
+        job,
+      });
+      const answers = r?.ok ? r.data.answers : {};
+      for (const f of unknown) {
+        const v = answers[f.label];
+        if (v && (await apply(f, v))) {
+          filled++;
+          mark(f, "filled");
+        } else if (f.required) mark(f, "missing");
+      }
+    }
+    filledOnce = true;
+    const missing = document.querySelectorAll('[data-jobingo="missing"]').length;
+    return `Filled ${filled} field${filled === 1 ? "" : "s"}${missing ? `, ${missing} need you (amber)` : ""}. Review, then submit yourself.`;
+  } finally {
+    filling = false;
+  }
+}
+
+let attachedCvId: number | null = null;
+
+async function attachCv(input: HTMLInputElement, job: { title: string; description: string }): Promise<boolean> {
+  const pick = await api<{ pick: { cvId: number } | null }>("pick-cv", "POST", { title: job.title, description: job.description });
+  const cvId = pick?.ok ? pick.data.pick?.cvId : bundle?.cvs[0]?.id;
+  if (!cvId) return false;
+  const file = (await send({ type: "cv", id: cvId })) as unknown as { ok: boolean; base64: string; mime: string; filename: string };
+  if (!file?.ok) return false;
+  const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+  const dt = new DataTransfer();
+  dt.items.add(new File([bytes], file.filename, { type: file.mime }));
+  input.files = dt.files;
+  for (const t of ["input", "change"]) input.dispatchEvent(new Event(t, { bubbles: true }));
+  attachedCvId = cvId;
+  return true;
+}
+
+// ── learn from what the user submitted ─────────────────────────────────────
+
+function currentValue(f: Field): string {
+  if (f.kind === "radio") {
+    const i = f.els.findIndex((r) => (r as HTMLInputElement).checked);
+    return i >= 0 ? f.options[i] : "";
+  }
+  if (f.kind === "select") {
+    const s = f.els[0] as HTMLSelectElement;
+    return s.selectedIndex > 0 ? clean(s.options[s.selectedIndex].text) : "";
+  }
+  if (f.kind === "combobox") return comboValue(f.els[0]) || clean(f.els[0].value);
+  return f.kind === "file" ? "" : clean(f.els[0].value);
+}
+
+let reported = false;
+
+function onSubmit() {
+  if (!filledOnce || reported) return;
+  reported = true;
+  const fields = collectFields();
+  const pairs = fields
+    .filter((f) => f.label && f.kind !== "file" && !(f.key && PROFILE_KEYS.has(f.key)))
+    .map((f) => ({ question: f.label, answer: currentValue(f) }))
+    .filter((p) => p.answer);
+  if (pairs.length) void api("answers", "POST", { pairs: pairs.slice(0, 100) });
+  const job = jobContext();
+  void api("applications", "POST", {
+    url: location.href,
+    title: job.title.slice(0, 300),
+    company: job.company.slice(0, 200),
+    status: "submitted",
+    cvId: attachedCvId,
+    fields: fields
+      .filter((f) => f.kind !== "file")
+      .map((f) => ({ label: f.label.slice(0, 500), value: currentValue(f).slice(0, 5000), source: f.key && PROFILE_KEYS.has(f.key) ? "profile" : "bank" }))
+      .slice(0, 200),
+  });
+}
+
+document.addEventListener("submit", onSubmit, true);
+document.addEventListener(
+  "click",
+  (e) => {
+    const btn = (e.target as Element | null)?.closest?.("button, input[type=submit], [role=button]");
+    if (btn && /^(submit|submit application|send application|apply|finish|complete)/i.test(clean(btn.textContent) || (btn as HTMLInputElement).value || "")) onSubmit();
+  },
+  true,
+);
+
+// ── save job ───────────────────────────────────────────────────────────────
+
+export async function saveJob(): Promise<string> {
+  const meta = jobContext();
+  const r = await api<{ title?: string; company?: string; error?: string }>("jobs", "POST", { url: location.href, jsonld: jsonLdBlobs().slice(0, 20), meta });
+  return r?.ok ? `Saved: ${r.data.title} at ${r.data.company}` : (r?.data?.error ?? "Could not save this job");
+}
+
+// ── widget ─────────────────────────────────────────────────────────────────
+
+function looksLikeJobPage(): boolean {
+  if (ATS_HOSTS.test(location.hostname)) return true;
+  if (/linkedin\.com$/.test(location.hostname) && location.pathname.startsWith("/jobs")) return true;
+  if (/indeed\.com$/.test(location.hostname) && /viewjob|\/jobs|\/cmp/.test(location.pathname + location.search)) return true;
+  if (jsonLdBlobs().some((b) => b.includes("JobPosting"))) return true;
+  return collectFields().filter((f) => f.kind !== "radio").length >= 3;
+}
+
+function mountWidget() {
+  if (window.top !== window || document.getElementById("jobingo-widget-host")) return;
+  const host = document.createElement("div");
+  host.id = "jobingo-widget-host";
+  host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647";
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = `<style>
+    .w{font:13px system-ui,sans-serif;background:#111827;color:#f9fafb;border-radius:10px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:6px;max-width:260px}
+    button{font:inherit;border:0;border-radius:6px;padding:6px 10px;cursor:pointer;background:#2563eb;color:#fff}
+    button.s{background:#374151}.m{font-size:12px;color:#d1d5db}.x{position:absolute;top:2px;right:6px;background:none;padding:0;color:#9ca3af}
+  </style><div class="w" role="region" aria-label="Jobingo"><button class="x" aria-label="Hide Jobingo">×</button><button id="f">Fill with Jobingo</button><button id="s" class="s">Save job</button><div class="m" id="m" aria-live="polite"></div></div>`;
+  const msg = root.getElementById("m")!;
+  const run = async (fn: () => Promise<string>) => {
+    msg.textContent = "Working…";
+    msg.textContent = await fn().catch((e: unknown) => String(e));
+  };
+  root.getElementById("f")!.addEventListener("click", () => run(fillPage));
+  root.getElementById("s")!.addEventListener("click", () => run(saveJob));
+  root.querySelector(".x")!.addEventListener("click", () => host.remove());
+  document.documentElement.appendChild(host);
+}
+
+// SPAs (LinkedIn, Workday) render late and change steps without navigation.
+let timer: ReturnType<typeof setTimeout> | undefined;
+new MutationObserver(() => {
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    if (!document.getElementById("jobingo-widget-host") && looksLikeJobPage()) mountWidget();
+    // Multi-step forms (Workday, Easy Apply): new empty fields after the first fill get filled too.
+    if (filledOnce && !filling && collectFields().some((f) => isEmpty(f) && !(f.els[0] as HTMLElement).dataset.jobingo)) void fillPage();
+  }, 800);
+}).observe(document.documentElement, { childList: true, subtree: true });
+if (looksLikeJobPage()) mountWidget();
+
+chrome.runtime.onMessage.addListener((m: { type: string }, _s: unknown, reply: (r: unknown) => void) => {
+  if (window.top !== window && m.type !== "fill") return;
+  const p = m.type === "fill" ? fillPage() : m.type === "save" ? saveJob() : null;
+  if (!p) return;
+  p.then((text) => reply({ text }), (e: unknown) => reply({ text: String(e) }));
+  return true;
+});

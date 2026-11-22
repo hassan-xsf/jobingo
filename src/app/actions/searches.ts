@@ -1,0 +1,109 @@
+"use server";
+
+import { and, eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { db, schema } from "@/db";
+import { requireUserId } from "@/lib/current-user";
+import { extensionActive, runSearch } from "@/lib/discover";
+import { SOURCES } from "@/lib/sources";
+import { fail, ok, toFailure, zodMessage, type ActionResult } from "./result";
+
+const SearchInput = z.object({
+  name: z.string().trim().min(1, "required").max(120),
+  keywords: z.string().trim().min(1, "required").max(300),
+  location: z.string().trim().max(120).default(""),
+  remoteOnly: z.boolean(),
+  jobType: z.enum(["any", "internship", "fulltime", "parttime", "contract"]),
+  sources: z.array(z.string()).transform((a) => a.filter((s) => SOURCES.some((x) => x.id === s))),
+  excludeKeywords: z.string().trim().max(500).default(""),
+  maxAgeDays: z.coerce.number().int().min(1).max(90),
+  active: z.boolean(),
+});
+
+function parse(fd: FormData) {
+  return SearchInput.safeParse({
+    name: fd.get("name"),
+    keywords: fd.get("keywords"),
+    location: fd.get("location") ?? "",
+    remoteOnly: fd.get("remoteOnly") === "on",
+    jobType: fd.get("jobType") ?? "any",
+    sources: fd.getAll("sources").map(String),
+    excludeKeywords: fd.get("excludeKeywords") ?? "",
+    maxAgeDays: fd.get("maxAgeDays") ?? 14,
+    active: fd.get("active") === "on",
+  });
+}
+
+export async function saveSearch(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  try {
+    const userId = await requireUserId();
+    const p = parse(fd);
+    if (!p.success) return fail(zodMessage(p.error));
+    const id = Number(fd.get("id"));
+    if (id) {
+      const res = await db
+        .update(schema.searches)
+        .set(p.data)
+        .where(and(eq(schema.searches.id, id), eq(schema.searches.userId, userId)))
+        .returning({ id: schema.searches.id });
+      if (!res.length) return fail("Search not found");
+    } else {
+      await db.insert(schema.searches).values({ ...p.data, userId });
+    }
+    revalidatePath("/searches");
+    return ok(id ? "Search updated" : "Search created. Hit Run now to fetch jobs.");
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function deleteSearch(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  try {
+    const userId = await requireUserId();
+    await db.delete(schema.searches).where(and(eq(schema.searches.id, Number(fd.get("id"))), eq(schema.searches.userId, userId)));
+    revalidatePath("/searches");
+    return ok("Deleted");
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function toggleSearch(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  try {
+    const userId = await requireUserId();
+    await db
+      .update(schema.searches)
+      .set({ active: fd.get("active") === "true" })
+      .where(and(eq(schema.searches.id, Number(fd.get("id"))), eq(schema.searches.userId, userId)));
+    revalidatePath("/searches");
+    return ok();
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
+export async function runSearchNow(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  try {
+    const userId = await requireUserId();
+    const id = Number(fd.get("id"));
+    if (await extensionActive(userId)) {
+      // The user's browser does the fetching: mark it due, the extension picks it up on its next 5-minute check.
+      const [s] = await db
+        .update(schema.searches)
+        .set({ lastRunAt: null })
+        .where(and(eq(schema.searches.id, id), eq(schema.searches.userId, userId)))
+        .returning({ active: schema.searches.active });
+      if (!s) return fail("Search not found");
+      if (!s.active) return fail("This search is paused. Turn it on first; the extension only runs active searches.");
+      revalidatePath("/searches");
+      return ok("Queued: your Jobingo extension runs it within 5 minutes (Chrome must be open). Or click Find jobs now in the extension.");
+    }
+    const r = await runSearch(userId, id);
+    revalidatePath("/searches");
+    revalidatePath("/jobs");
+    return ok(r.summary);
+  } catch (err) {
+    return toFailure(err);
+  }
+}

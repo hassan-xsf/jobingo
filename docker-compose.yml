@@ -1,0 +1,23 @@
+# Postgres only. The app runs with `npm run dev` / `npm run worker`.
+#   docker compose up -d postgres
+#   DATABASE_URL=postgresql://jobingo:jobingo@localhost:5432/jobingo
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: jobingo
+      POSTGRES_PASSWORD: jobingo
+      POSTGRES_DB: jobingo
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobingo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

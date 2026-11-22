@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Fixture application</title></head>
+  <body>
+    <h1>Software Engineer</h1>
+    <form id="app" onsubmit="event.preventDefault(); document.title = 'submitted';">
+      <label for="first_name">First Name *</label><input id="first_name" name="first_name" required />
+      <label for="last_name">Last Name *</label><input id="last_name" name="last_name" required />
+      <label for="email">Email *</label><input id="email" type="email" required />
+      <label for="phone">Phone</label><input id="phone" type="tel" />
+      <div><span>LinkedIn Profile</span><input name="urls[LinkedIn]" /></div>
+      <label for="resume">Resume/CV</label><input id="resume" type="file" />
+      <label for="auth">Are you legally authorized to work in the United States?</label>
+      <select id="auth"><option value="">Select...</option><option value="yes">Yes</option><option value="no">No</option></select>
+      <fieldset>
+        <legend>Will you now or in the future require visa sponsorship?</legend>
+        <label><input type="radio" name="sponsor" value="yes" /> Yes</label>
+        <label><input type="radio" name="sponsor" value="no" /> No</label>
+      </fieldset>
+      <label for="gender">Gender</label>
+      <select id="gender"><option value="">Select...</option><option value="m">Male</option><option value="f">Female</option><option value="decline">Decline to self-identify</option></select>
+      <label for="why">Why do you want to work here?</label><textarea id="why"></textarea>
+      <label for="color">Favorite color *</label><input id="color" required />
+      <label for="react">Full name (controlled)</label><input id="react" />
+      <label for="untouched">Preferred name</label><input id="untouched" value="already typed" />
+      <button id="submit" type="submit">Submit application</button>
+    </form>
+    <script>
+      // Mimics React: an instance-level value property that records writes, and only "input" events count.
+      const el = document.getElementById("react");
+      const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      let tracked = "";
+      Object.defineProperty(el, "value", { get() { return proto.get.call(this); }, set(v) { tracked = v; proto.set.call(this, v); } });
+      el.addEventListener("input", () => { if (proto.get.call(el) !== tracked) window.reactSeen = proto.get.call(el); });
+    </script>
+  </body>
+</html>

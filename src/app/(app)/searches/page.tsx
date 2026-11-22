@@ -1,0 +1,93 @@
+import { count, desc, eq } from "drizzle-orm";
+import Link from "next/link";
+import { db, schema } from "@/db";
+import { requireUserId } from "@/lib/current-user";
+import { SOURCES } from "@/lib/sources";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { EmptyState, Expandable, PageHeader } from "@/components/ui/misc";
+import { RelativeTime } from "@/components/ui/relative-time";
+import { Pill } from "@/components/ui/status-pill";
+import { SearchForm } from "./search-form";
+import { SearchRowActions } from "./row-actions";
+
+export const metadata = { title: "Searches" };
+
+export default async function SearchesPage() {
+  const userId = await requireUserId();
+  const searches = await db.select().from(schema.searches).where(eq(schema.searches.userId, userId)).orderBy(desc(schema.searches.createdAt));
+  const counts = await db
+    .select({ searchId: schema.userJobs.searchId, n: count() })
+    .from(schema.userJobs)
+    .where(eq(schema.userJobs.userId, userId))
+    .groupBy(schema.userJobs.searchId);
+  const jobCount = new Map(counts.map((c) => [c.searchId, c.n]));
+  const sources = SOURCES.map((s) => ({ id: s.id, name: s.name, kind: s.kind }));
+  const sourceName = new Map(sources.map((s) => [s.id, s.name]));
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Searches" description="Saved searches run across every job source every 6 hours. New jobs are scored for free; only the best few use your AI key." />
+
+      <Card>
+        <CardHeader title="New search" />
+        <CardBody>
+          <SearchForm sources={sources} />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader title={`Your searches (${searches.length})`} />
+        {searches.length === 0 ? (
+          <EmptyState title="No searches yet" description="Pick a preset above or write your own, then hit Run now." />
+        ) : (
+          <ul className="divide-y divide-border">
+            {searches.map((s) => (
+              <li key={s.id} className="space-y-2 px-4 py-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[13px] font-medium text-fg">{s.name}</span>
+                      <Pill tone={s.active ? "green" : "neutral"}>{s.active ? "Active" : "Paused"}</Pill>
+                      {s.remoteOnly ? <Pill tone="teal" dot={false}>Remote</Pill> : null}
+                      {s.jobType !== "any" ? <Pill tone="sky" dot={false}>{s.jobType}</Pill> : null}
+                      <Link href={`/jobs?search=${s.id}`} className="text-2xs text-accent hover:underline">
+                        {jobCount.get(s.id) ?? 0} jobs
+                      </Link>
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted">
+                      “{s.keywords}”{s.location ? ` in ${s.location}` : ""} · last {s.maxAgeDays}d ·{" "}
+                      {s.sources.length ? s.sources.map((id) => sourceName.get(id) ?? id).join(", ") : "all sources"}
+                      {s.excludeKeywords ? ` · excluding ${s.excludeKeywords}` : ""}
+                    </p>
+                    <p className="mt-0.5 text-2xs text-subtle">
+                      Last run: {s.lastRunAt ? <RelativeTime value={s.lastRunAt} /> : "never"}
+                      {s.lastResult ? ` · ${s.lastResult}` : ""}
+                    </p>
+                  </div>
+                  <SearchRowActions id={s.id} active={s.active} />
+                </div>
+                <Expandable summary="Edit" className="text-xs">
+                  <SearchForm
+                    sources={sources}
+                    initial={{
+                      id: s.id,
+                      name: s.name,
+                      keywords: s.keywords,
+                      location: s.location,
+                      remoteOnly: s.remoteOnly,
+                      jobType: s.jobType,
+                      sources: s.sources,
+                      excludeKeywords: s.excludeKeywords,
+                      maxAgeDays: s.maxAgeDays,
+                      active: s.active,
+                    }}
+                  />
+                </Expandable>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
