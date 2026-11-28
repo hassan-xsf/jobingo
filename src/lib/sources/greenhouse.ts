@@ -44,6 +44,7 @@ export async function greenhouseJob(slug: string, id: string | number, b?: Parti
 
 export const greenhouseSource: JobSource = {
   id: "greenhouse",
+  region: "ats",
   name: "Greenhouse",
   kind: "free, public job-board API",
   async search(q) {

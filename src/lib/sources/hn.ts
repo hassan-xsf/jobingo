@@ -70,6 +70,7 @@ async function latestThread(): Promise<HnItem> {
 
 export const hnSource: JobSource = {
   id: "hn",
+  region: "tech",
   name: "Hacker News: Who is hiring?",
   kind: "free public API (monthly thread)",
   async search(q) {

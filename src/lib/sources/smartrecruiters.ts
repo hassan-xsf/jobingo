@@ -58,6 +58,7 @@ export function mapSmartRecruiters(p: SrPosting | SrDetail, b: Board): RawJob {
 
 export const smartrecruitersSource: JobSource = {
   id: "smartrecruiters",
+  region: "ats",
   name: "SmartRecruiters",
   kind: "free, public job-board API",
   async search(q) {

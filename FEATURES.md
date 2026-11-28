@@ -44,7 +44,7 @@ Keep `DRY_RUN=true` in `.env` while you test. Auto-apply and email sending then 
 
 | | |
 | --- | --- |
-| **What** | Supported providers are OpenAI, Anthropic, Gemini, OpenRouter, Groq, Ollama (local) and any OpenAI-compatible endpoint. Keys are encrypted at rest with AES-256-GCM. Each provider has a fast tier for scoring and answers and a smart tier for writing emails. Other features: a per-user daily token budget, a cache for identical prompts, and a log of every call. |
+| **What** | Supported providers are OpenAI, Anthropic, Gemini, OpenRouter, Groq, Cerebras, Mistral, DeepSeek, xAI Grok, Together, Fireworks, NVIDIA NIM, Hugging Face, Cohere, Ollama and LM Studio (both local), and any OpenAI-compatible endpoint. Each provider links to its key page from the form. Hosts that reject JSON mode are retried without it. Keys are encrypted at rest with AES-256-GCM. Each provider has a fast tier for scoring and answers and a smart tier for writing emails. Other features: a per-user daily token budget, a cache for identical prompts, and a log of every call. |
 | **Automated** | Every check runs with `AI_MOCK=true`, so the paths that call the AI run without a model. |
 | **By hand** | On `/keys`, add a key. An invalid key shows an error on the page instead of crashing. A free Groq or Gemini key is enough to test with. With a real key: (a) run a search, and the top jobs get AI scores with reasons; (b) on a job's page, draft an email; (c) on an application form, the extension answers a free-text question. Each call shows up in the usage view and counts toward the daily budget. |
 
@@ -52,17 +52,17 @@ Keep `DRY_RUN=true` in `.env` while you test. Auto-apply and email sending then 
 
 | | |
 | --- | --- |
-| **What** | Saved searches: keywords, location, remote only, job type, maximum age, excluded words, and which sources to use. The sources are Greenhouse, Lever, Ashby, SmartRecruiters, Workable, ATS web discovery, LinkedIn (guest), Indeed, Remotive, RemoteOK, Arbeitnow, HN "Who is hiring?" and SimplifyJobs. Jobs are deduplicated across sources. A free rule-based score ranks every job, and only the top few get an AI rerank. |
+| **What** | Saved searches: keywords, location, remote only, job type, maximum age, excluded words, and which sources to use. The sources are Greenhouse, Lever, Ashby, SmartRecruiters, Workable, ATS web discovery, LinkedIn (guest), Indeed (country sites such as `pk.indeed.com` for Pakistani locations), Bayt (Pakistan and Gulf, extension only), Remotive, RemoteOK, Arbeitnow, Himalayas, Jobicy, We Work Remotely, Working Nomads, HN "Who is hiring?" and SimplifyJobs. Rozee.pk and Mustakbil aren't included: Rozee blocks every automated browser with Cloudflare, and Mustakbil has no public listing to read. Jobs are deduplicated across sources. A free rule-based score ranks every job, and only the top few get an AI rerank. |
 | **Automated** | `discover/discover.check.ts` (dedupe and scoring), `discover/live.check.ts` (real sources), `sources/*.check.ts` (parsers, boards, ATS discovery), `scoring/rules.check.ts` |
-| **By hand** | On `/searches`, create a search such as `software engineer`, remote, with the sources Remotive, Greenhouse and Lever. Click **Run now**. Without the extension, the server runs it, and a summary appears ("N new of M found (…)"). The jobs then appear on `/jobs`, sorted by score. Filter them, open one, and set it to saved or dismissed. |
+| **By hand** | For Pakistan, create a search `software engineer`, location `Lahore`, sources Indeed and Bayt, and run **Find jobs now** in the extension: expect pk.indeed.com and Bayt jobs. On `/searches`, create a search such as `software engineer`, remote, with the sources Remotive, Greenhouse and Lever. Click **Run now**. Without the extension, the server runs it, and a summary appears ("N new of M found (…)"). The jobs then appear on `/jobs`, sorted by score. Filter them, open one, and set it to saved or dismissed. |
 
 ## 5. Searches run in the user's browser (server offload)
 
 | | |
 | --- | --- |
-| **What** | With the extension installed, the user's own Chrome fetches their searches every 5 minutes, from their IP and with their cookies. It covers every source except ATS web discovery. The server only stores and scores the jobs, and it waits an extra hour, so it only runs searches for users without the extension. **Run now** queues the search for the extension. **Find jobs now** in the popup runs all searches immediately. `SERVER_SOURCES` limits what the server fetches; `none` means only extensions fetch. |
+| **What** | With the extension installed, the user's own Chrome fetches their searches every 5 minutes, from their IP and with their cookies. It covers every source except ATS web discovery, which the worker runs on the server once per 6 hours after the browser's run and appends to the search's summary (`| server: …`). The server only stores and scores the jobs, and it waits an extra hour, so it only runs searches for users without the extension. **Run now** queues the search for the extension. **Find jobs now** in the popup runs all searches immediately. `SERVER_SOURCES` limits what the server fetches; `none` means only extensions fetch. |
 | **Safety** | Posted jobs are validated one by one (http(s) URLs only, length caps), and a malformed job is dropped instead of failing the whole upload. A user's extension can link to a job that already exists but can never edit it. A job that's new to the pool stays private to the user who posted it, so a forged posting can't reach other users. A user can only post into their own searches. |
-| **Automated** | `ext/api.check.ts` (due searches, ingest, no overwrite, private rows, idempotent re-post, cross-user isolation) and `extension/test/e2e.ts`. In the e2e, **Find jobs now** fetches real Remotive and LinkedIn results from the extension and stores them. |
+| **Automated** | `ext/api.check.ts` (due searches, ingest, no overwrite, private rows, idempotent re-post, cross-user isolation, applications only match the user's own or shared jobs), `discover/discover.check.ts` (server-only sources after an extension run) and `extension/test/e2e.ts`. In the e2e, **Find jobs now** fetches real Remotive, LinkedIn, Himalayas, Bayt and pk.indeed.com results from the extension and stores them. Uploads are capped by counting bytes as they arrive, not by trusting `content-length`. |
 | **By hand** | Load the extension and sign in. Create a search, then click **Find jobs now** in the popup. It reports "Ran N search(es) in your browser: X new job(s)", and the jobs appear on `/jobs`. Click **Run now** on `/searches`, and it says "Queued". Set `SERVER_SOURCES=none` in `.env` and run `npm run job -- discover`: the server reports that it skipped. |
 
 ## 6. Shared caches
@@ -80,6 +80,14 @@ Keep `DRY_RUN=true` in `.env` while you test. Auto-apply and email sending then 
 | **Automated** | `extension/test/e2e.ts`: a local form fixture (text fields, selects, radios, React-controlled inputs, file upload, and a field you already typed in, which it doesn't overwrite), learning on submit, and a real public Lever form that it fills but never submits. |
 | **By hand** | Run `npm run ext:build`. Open `chrome://extensions`, turn on Developer mode, click **Load unpacked**, and choose `extension/dist`. Sign in from the popup. Open any Greenhouse or Lever job's apply page and click the Jobingo widget. Check the fields and the attached CV, but don't submit. |
 
+## 7b. Extension settings
+
+| | |
+| --- | --- |
+| **What** | The gear icon in the popup: background search on or off, how often (5, 15, 30 or 60 minutes), which sources this browser may fetch, the floating button, auto-fill for opened matches, multi-step filling, AI for new questions, and CV attaching. Saved in the browser and applied immediately. |
+| **Automated** | `extension/test/e2e.ts` checks the settings source list matches the sources the browser runs. |
+| **By hand** | Open the popup, click the gear. Turn off **Show the Jobingo button**: the panel disappears from open job pages. Untick LinkedIn and run **Find jobs now**: the summary has no LinkedIn. Turn off **Ask AI for new questions** and fill a form: only answer-bank answers appear. |
+
 ## 8. Apply to top matches (in the user's browser)
 
 | | |
@@ -93,10 +101,12 @@ Keep `DRY_RUN=true` in `.env` while you test. Auto-apply and email sending then 
 | | |
 | --- | --- |
 | **What** | A headless browser on the server fills hosted ATS forms that have no captcha and submits them. It's off by default for every user. It respects a daily cap and a minimum score, saves a screenshot of every form, and doesn't submit while `DRY_RUN=true`. Several users share one browser. A hosted instance can turn it off for everyone by leaving `auto-apply` out of `WORKER_JOBS`. |
-| **Automated** | `apply/auto.check.ts` and `apply/match.check.ts` |
+| **Automated** | `apply/auto.check.ts` and `apply/match.check.ts`. If the browser can't launch, the run records one clear failure note instead of crashing. |
 | **By hand** | Keep `DRY_RUN=true`. On `/settings`, turn on auto-apply for your user, then run `npm run job -- auto-apply --user <id>`. Check `screenshots/` and `/runs`. |
 
-## 10. Contacts and cold email
+## 10. Contacts and cold email (off for now)
+
+Off by default: `COLD_EMAIL=false` hides the pages and buttons, makes every cold-email action refuse, and drops the contacts and email jobs from the worker. Set `COLD_EMAIL=true` to test this section.
 
 | | |
 | --- | --- |
@@ -110,17 +120,24 @@ Keep `DRY_RUN=true` in `.env` while you test. Auto-apply and email sending then 
 | --- | --- |
 | **What** | Each job moves through new → saved → applied → interview → offer. Every application, email and background-job run is logged. The worker schedules discovery, contacts, auto-apply, follow-ups, sending and inbox reading. Each job holds a Postgres lock, so two workers never run the same job twice. Users are processed in parallel (`WORKER_CONCURRENCY`). |
 | **Automated** | `worker/scheduler.check.ts` |
-| **By hand** | `/applications` lists every attempt, and `/runs` shows every job run with its result. `GET /api/health` returns the database status. |
+| **By hand** | `/applications` lists every attempt, and `/runs` shows every job run with its result. `GET /api/health` returns the database status. `npm run job -- prune` deletes old jobs now and reports how many. |
+
+## 12. Pruning old jobs
+
+| | |
+| --- | --- |
+| **What** | A nightly job (03:30) deletes jobs posted or first seen more than `PRUNE_JOB_DAYS` (45) days ago and not seen for 14 days, unless some user saved, applied, interviewed, got an offer or was rejected for them. It also clears expired fetch cache rows, AI cache entries older than 30 days and run logs older than 30 days. |
+| **Automated** | `src/lib/pipeline/prune.check.ts` |
 
 ---
 
 ## Configuration for a small VPS
 
 ```env
-SERVER_SOURCES=none        # users' extensions do the fetching
-WORKER_JOBS=discover,contacts,email-followup,email-send,email-inbox   # no server auto-apply
+SERVER_SOURCES=ats-search  # extensions fetch every board; the server only runs ATS web discovery (none = not even that)
+WORKER_JOBS=discover,prune   # no server auto-apply, no cold email
 WORKER_CONCURRENCY=4
 DB_POOL_MAX=10
 ```
 
-These leave the server storing, scoring, AI calls with the user's own key, and SMTP/IMAP, which browsers can't do.
+These leave the server storing, scoring, ATS web discovery and AI calls with the user's own key.

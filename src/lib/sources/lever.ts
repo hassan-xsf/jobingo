@@ -64,6 +64,7 @@ export async function leverJob(slug: string, id: string, b?: Partial<Board>): Pr
 
 export const leverSource: JobSource = {
   id: "lever",
+  region: "ats",
   name: "Lever",
   kind: "free, public job-board API",
   async search(q) {

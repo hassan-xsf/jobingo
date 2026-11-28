@@ -1,4 +1,21 @@
 import { classifyField, pickOption, valueFor, type Bundle, type FieldKey } from "@/lib/apply/match";
+import { DEFAULTS, getSettings, type ExtSettings } from "./settings";
+
+/** Read once per page and kept fresh, so the MutationObserver never waits on storage. */
+let settings: ExtSettings = DEFAULTS;
+let auth = { token: "", server: "http://localhost:3100" };
+const loadAuth = () =>
+  chrome.storage.local.get(["token", "server"]).then((s: { token?: string; server?: string }) => {
+    auth = { token: String(s.token || ""), server: String(s.server || "http://localhost:3100") };
+  });
+chrome.storage.onChanged.addListener((c: Record<string, { newValue?: unknown }>, area: string) => {
+  if (area !== "local") return;
+  if (c.settings?.newValue) settings = { ...DEFAULTS, ...(c.settings.newValue as ExtSettings) };
+  void (c.token || c.server ? loadAuth() : Promise.resolve()).then(() => {
+    if (!widgetAllowed()) document.getElementById("jobingo-widget-host")?.remove();
+    else if (looksLikeJobPage()) mountWidget();
+  });
+});
 
 /**
  * Fills application forms from the Jobingo profile. Order per field: profile/facts (free) → answer bank + ONE batched
@@ -247,7 +264,7 @@ async function apply(f: Field, value: string): Promise<boolean> {
 
 function mark(f: Field, state: "filled" | "missing") {
   for (const el of f.kind === "radio" ? f.els.slice(0, 1).map((e) => e.closest("fieldset") ?? e.parentElement ?? e) : f.els) {
-    (el as HTMLElement).style.outline = state === "filled" ? "2px solid #22c55e" : "2px solid #f59e0b";
+    (el as HTMLElement).style.outline = state === "filled" ? "2px solid #34d399" : "2px solid #f59e0b";
     (el as HTMLElement).style.outlineOffset = "2px";
     (el as HTMLElement).dataset.jobingo = state;
   }
@@ -308,7 +325,7 @@ export async function fillPage(): Promise<string> {
     const unknown: Field[] = [];
     for (const f of fields) {
       if (f.kind === "file") {
-        if (f.key === "resume" && (await attachCv(f.els[0] as HTMLInputElement, job))) {
+        if (f.key === "resume" && settings.attachCv && (await attachCv(f.els[0] as HTMLInputElement, job))) {
           filled++;
           mark(f, "filled");
         }
@@ -331,6 +348,7 @@ export async function fillPage(): Promise<string> {
       const r = await api<{ answers: Record<string, string> }>("answer", "POST", {
         questions: unknown.slice(0, 60).map((f) => ({ question: f.label, type: f.kind, options: f.options.length ? f.options : undefined })),
         job,
+        noAi: !settings.useAi,
       });
       const answers = r?.ok ? r.data.answers : {};
       for (const f of unknown) {
@@ -426,12 +444,27 @@ export async function saveJob(): Promise<string> {
 
 // ── widget ─────────────────────────────────────────────────────────────────
 
+/** Signed in, widget enabled, and not on Jobingo's own pages. */
+function widgetAllowed(): boolean {
+  if (!settings.showWidget || !auth.token) return false;
+  try {
+    return new URL(auth.server).origin !== location.origin;
+  } catch {
+    return true;
+  }
+}
+
 function looksLikeJobPage(): boolean {
   if (ATS_HOSTS.test(location.hostname)) return true;
   if (/linkedin\.com$/.test(location.hostname) && location.pathname.startsWith("/jobs")) return true;
   if (/indeed\.com$/.test(location.hostname) && /viewjob|\/jobs|\/cmp/.test(location.pathname + location.search)) return true;
   if (jsonLdBlobs().some((b) => b.includes("JobPosting"))) return true;
-  return collectFields().filter((f) => f.kind !== "radio").length >= 3;
+  // Custom career sites: a real application form has a resume upload and lives on a job/apply URL.
+  return (
+    /apply|career|job|vacanc|position/i.test(location.href) &&
+    !!document.querySelector('input[type="file"]') &&
+    collectFields().filter((f) => f.kind !== "radio").length >= 3
+  );
 }
 
 function mountWidget() {
@@ -440,11 +473,22 @@ function mountWidget() {
   host.id = "jobingo-widget-host";
   host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647";
   const root = host.attachShadow({ mode: "open" });
+  // @font-face is ignored inside shadow roots, so register the bundled Inter on the document.
+  const font = new FontFace("Jobingo Inter", `url(${chrome.runtime.getURL("fonts/inter.woff2")})`, { weight: "100 900" });
+  font.load().then((f) => document.fonts.add(f)).catch(() => {});
   root.innerHTML = `<style>
-    .w{font:13px system-ui,sans-serif;background:#111827;color:#f9fafb;border-radius:10px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:6px;max-width:260px}
-    button{font:inherit;border:0;border-radius:6px;padding:6px 10px;cursor:pointer;background:#2563eb;color:#fff}
-    button.s{background:#374151}.m{font-size:12px;color:#d1d5db}.x{position:absolute;top:2px;right:6px;background:none;padding:0;color:#9ca3af}
-  </style><div class="w" role="region" aria-label="Jobingo"><button class="x" aria-label="Hide Jobingo">×</button><button id="f">Fill with Jobingo</button><button id="s" class="s">Save job</button><div class="m" id="m" aria-live="polite"></div></div>`;
+    :host{all:initial}
+    .w{font:12px/1 "Jobingo Inter",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;color:#f0f0f2;position:relative;display:flex;flex-direction:column;align-items:flex-end}
+    .bar{display:flex;align-items:center;gap:4px;background:#0c0c0c;border:1px solid #242427;border-radius:999px;padding:4px;box-shadow:0 10px 28px -8px rgba(0,0,0,.6)}
+    .logo{width:20px;height:20px;flex:none;margin:0 2px 0 3px}
+    button{font:inherit;border:1px solid transparent;border-radius:999px;padding:6px 11px;cursor:pointer;font-weight:600;transition:background .15s,border-color .15s,color .15s}
+    button:active{transform:translateY(1px)}
+    .p{background:#34d399;color:#03140e}.p:hover{background:#10b981}
+    .s{background:#141415;color:#f0f0f2;border-color:#242427}.s:hover{background:#1e1e20;border-color:#36363a}
+    .x{background:none;padding:4px 7px;color:#73737c;font-size:14px}.x:hover{color:#f0f0f2}
+    .m{max-width:260px;margin-bottom:6px;font-size:12px;line-height:1.4;color:#a3a3aa;padding:7px 10px;border-radius:9px;background:#0c0c0c;border:1px solid #242427;border-left:2px solid #34d399}.m:empty{display:none}
+    button:focus-visible{outline:2px solid #34d399;outline-offset:2px}
+  </style><div class="w" role="region" aria-label="Jobingo"><div class="m" id="m" aria-live="polite"></div><div class="bar"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#34d399"/><path d="M19 8v11a5 5 0 0 1-10 0" fill="none" stroke="#03140e" stroke-width="3.5" stroke-linecap="round"/></svg><button id="f" class="p" title="Fill this application">Fill</button><button id="s" class="s" title="Save job to Jobingo">Save</button><button class="x" aria-label="Hide Jobingo on this page">×</button></div></div>`;
   const msg = root.getElementById("m")!;
   const run = async (fn: () => Promise<string>) => {
     msg.textContent = "Working…";
@@ -461,12 +505,15 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 new MutationObserver(() => {
   clearTimeout(timer);
   timer = setTimeout(() => {
-    if (!document.getElementById("jobingo-widget-host") && looksLikeJobPage()) mountWidget();
+    if (widgetAllowed() && !document.getElementById("jobingo-widget-host") && looksLikeJobPage()) mountWidget();
     // Multi-step forms (Workday, Easy Apply): new empty fields after the first fill get filled too.
-    if (filledOnce && !filling && collectFields().some((f) => isEmpty(f) && !(f.els[0] as HTMLElement).dataset.jobingo)) void fillPage();
+    if (settings.keepFilling && filledOnce && !filling && collectFields().some((f) => isEmpty(f) && !(f.els[0] as HTMLElement).dataset.jobingo)) void fillPage();
   }, 800);
 }).observe(document.documentElement, { childList: true, subtree: true });
-if (looksLikeJobPage()) mountWidget();
+void Promise.all([getSettings(), loadAuth()]).then(([s]) => {
+  settings = s;
+  if (widgetAllowed() && looksLikeJobPage()) mountWidget();
+});
 
 chrome.runtime.onMessage.addListener((m: { type: string }, _s: unknown, reply: (r: unknown) => void) => {
   if (window.top !== window && m.type !== "fill") return;
@@ -475,3 +522,32 @@ chrome.runtime.onMessage.addListener((m: { type: string }, _s: unknown, reply: (
   p.then((text) => reply({ text }), (e: unknown) => reply({ text: String(e) }));
   return true;
 });
+
+// ── bridge to the Jobingo website ──────────────────────────────────────────
+// On the configured server's own pages (top frame only), the site can see that the extension is installed and signed
+// in, and start a search run here. Only same-window messages from that exact origin are accepted; the token never
+// leaves the extension.
+function onJobingoSite(): boolean {
+  try {
+    return window.top === window && new URL(auth.server).origin === location.origin;
+  } catch {
+    return false;
+  }
+}
+const toPage = (msg: Record<string, unknown>) => onJobingoSite() && window.postMessage({ jobingo: "ext", ...msg }, location.origin);
+const hello = () => toPage({ type: "hello", version: chrome.runtime.getManifest().version, signedIn: !!auth.token });
+window.addEventListener("message", (e: MessageEvent) => {
+  const d = e.data as { jobingo?: string; type?: string; id?: string; searchId?: number } | null;
+  if (e.source !== window || e.origin !== location.origin || d?.jobingo !== "page" || !onJobingoSite()) return;
+  if (d.type === "ping") hello();
+  else if (d.type === "run" && auth.token)
+    chrome.runtime.sendMessage({ type: "discover", searchId: typeof d.searchId === "number" ? d.searchId : undefined }, (r: { text?: string; data?: { error?: string } } | undefined) =>
+      toPage({ type: "done", id: d.id, text: r?.text ?? r?.data?.error ?? "Finished" }),
+    );
+});
+chrome.storage.onChanged.addListener((c: Record<string, { newValue?: unknown }>, area: string) => {
+  if (area !== "local") return;
+  if (c.discoverProgress) toPage({ type: "progress", ...(c.discoverProgress.newValue as object) });
+  if (c.token || c.server) void loadAuth().then(hello);
+});
+void loadAuth().then(hello);

@@ -3,24 +3,25 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { Briefcase, FileText, Gauge, KeyRound, Mail, Search, Send, Settings, Users, Workflow } from "lucide-react";
+import { Briefcase, FileText, Gauge, KeyRound, Mail, Search, Send, Settings, Users, Workflow, Globe } from "lucide-react";
 import { cn } from "@/components/cn";
 
 /** Every page. Modules own their page; the nav is fixed so nobody edits this file concurrently. */
 const NAV = [
   { href: "/", label: "Overview", icon: Gauge },
-  { href: "/jobs", label: "Jobs", icon: Briefcase },
+  { href: "/browse", label: "Browse jobs", icon: Globe },
+  { href: "/jobs", label: "My jobs", icon: Briefcase },
   { href: "/searches", label: "Searches", icon: Search },
   { href: "/applications", label: "Applications", icon: Send },
-  { href: "/contacts", label: "Contacts", icon: Users },
-  { href: "/outreach", label: "Cold email", icon: Mail },
+  { href: "/contacts", label: "Contacts", icon: Users, coldEmail: true },
+  { href: "/outreach", label: "Cold email", icon: Mail, coldEmail: true },
   { href: "/profile", label: "Profile & CVs", icon: FileText },
   { href: "/keys", label: "AI keys", icon: KeyRound },
   { href: "/runs", label: "Runs", icon: Workflow },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function Sidebar({ footer, dryRun }: { footer: ReactNode; dryRun: boolean }) {
+export function Sidebar({ footer, dryRun, coldEmail }: { footer: ReactNode; dryRun: boolean; coldEmail: boolean }) {
   const path = usePathname();
   return (
     <aside className="border-b border-border bg-surface lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-56 lg:flex-col lg:border-b-0 lg:border-r">
@@ -35,7 +36,7 @@ export function Sidebar({ footer, dryRun }: { footer: ReactNode; dryRun: boolean
         ) : null}
       </div>
       <nav className="flex gap-1 overflow-x-auto px-2 pb-2 lg:flex-1 lg:flex-col lg:overflow-visible">
-        {NAV.map(({ href, label, icon: Icon }) => {
+        {NAV.filter((n) => coldEmail || !("coldEmail" in n)).map(({ href, label, icon: Icon }) => {
           const active = href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
           return (
             <Link

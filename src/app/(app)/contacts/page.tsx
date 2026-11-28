@@ -7,6 +7,7 @@ import { Field, Input } from "@/components/ui/input";
 import { EmptyState, Expandable, PageHeader } from "@/components/ui/misc";
 import { StatusPill } from "@/components/ui/status-pill";
 import { requireUserId } from "@/lib/current-user";
+import { env } from "@/lib/env";
 import { listContacts } from "@/lib/contacts";
 import { deleteContactAction, findContactsAction, saveContactAction } from "@/app/actions/contacts";
 
@@ -22,6 +23,7 @@ const STATUS_HINT: Record<string, string> = {
 };
 
 export default async function ContactsPage() {
+  if (!env.COLD_EMAIL) return <PageHeader title="Cold email is coming soon" description="Contacts and cold email are turned off on this server for now." />;
   const userId = await requireUserId();
   const rows = await listContacts(userId);
   const groups = new Map<string, { company: (typeof rows)[number]["company"]; contacts: (typeof rows)[number]["contact"][] }>();

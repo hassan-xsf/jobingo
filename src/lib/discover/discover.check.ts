@@ -46,6 +46,68 @@ try {
 
   const c = compressDescription("We are a great company founded in 1999. You have 2+ years of experience with React. We have snacks.\nMust know TypeScript.", 80);
   assert.ok(c.startsWith("You have 2+ years") && c.length <= 80, c);
+  // Extension ran the search: the server runs only its server-only sources, appends to the summary, keeps lastRunAt.
+  const { discoverJob } = await import("@/lib/discover");
+  const ranAt = new Date(Date.now() - 60_000);
+  const [s] = await db
+    .insert(schema.searches)
+    .values({ userId: user.id, name: "ext", keywords: "zzqx nonexistent role", sources: ["ats-search", "remotive"], lastRunAt: ranAt, lastResult: "from browser" })
+    .returning();
+  await discoverJob.run({ userId: user.id });
+  const [after] = await db.select().from(schema.searches).where(eq(schema.searches.id, s.id));
+  assert.equal(after.lastRunAt?.getTime(), ranAt.getTime(), "extension's lastRunAt kept");
+  assert.ok(after.serverRunAt, "serverRunAt set");
+  assert.match(after.lastResult ?? "", /^from browser \| server: /);
+  assert.doesNotMatch(after.lastResult ?? "", /remotive/, "browser sources not re-run by the server");
+  await discoverJob.run({ userId: user.id });
+  const [again2] = await db.select().from(schema.searches).where(eq(schema.searches.id, s.id));
+  assert.equal(again2.serverRunAt?.getTime(), after.serverRunAt.getTime(), "not re-run until stale");
+
+  // ── The index: past finds serve new searches; browser finds on the board's own site are shared at once ──
+  const { findIndexedJobs } = await import("@/lib/sources/store");
+  const { seedFromIndex, searchKey } = await import("@/lib/discover");
+  const [b] = await db.insert(schema.users).values({ username: `test_a5_b_${Date.now()}`, passwordHash: "x:y" }).returning();
+  const iq = { keywords: "zeta analyst, zeta plumber", location: "", remoteOnly: false, jobType: "any", maxAgeDays: 14 };
+  const [server] = await upsertJobs([{ source: "lever", company: CO, title: "Zeta Analyst", location: "Lahore", url: "https://jobs.lever.co/testa5/z" }]);
+  const olx = { source: "olx", company: CO, title: "Zeta Plumber", location: "Karachi", url: "https://www.olx.com.pk/item/zeta-plumber-iid-1" };
+  const [mine] = await upsertJobs([olx], { untrustedFrom: user.id });
+  assert.ok((await findIndexedJobs(user.id, iq, [])).includes(mine.id), "own browser find is visible to its finder");
+  assert.ok((await findIndexedJobs(b.id, iq, [])).includes(mine.id), "a browser find on the board's own site is shared at once");
+  assert.ok((await findIndexedJobs(b.id, iq, [])).includes(server.id), "server finds are shared");
+  assert.deepEqual(await findIndexedJobs(b.id, iq, ["remotive"]), [], "the search's sources are respected");
+  const [theirs] = await upsertJobs([olx], { untrustedFrom: b.id });
+  assert.equal(theirs.id, mine.id, "second user's report reuses the shared row");
+  const [shared] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, mine.id));
+  assert.doesNotMatch(shared.fingerprint, /#u/);
+  // A private copy saved before this rule becomes the shared row instead of a duplicate.
+  const { normalizeRawJob } = await import("@/lib/sources/normalize");
+  const legacy = normalizeRawJob({ ...olx, title: "Zeta Legacy", url: "https://www.olx.com.pk/item/zeta-legacy-iid-2" });
+  const [old] = await db.insert(schema.jobs).values({ ...legacy, fingerprint: `${legacy.fingerprint}#u${user.id}` }).returning();
+  const [re] = await upsertJobs([{ ...olx, title: "Zeta Legacy", url: "https://www.olx.com.pk/item/zeta-legacy-iid-2" }], { untrustedFrom: b.id });
+  assert.equal(re.id, old.id, "older private copy promoted, not duplicated");
+  // A link off the board never gets shared, however many users report it.
+  const forged = { ...olx, title: "Zeta Forged", url: "https://evil.example/olx.com.pk/item/x" };
+  await upsertJobs([forged], { untrustedFrom: user.id });
+  const [f2] = await upsertJobs([forged], { untrustedFrom: b.id });
+  const [f2row] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, f2.id));
+  assert.match(f2row.fingerprint, new RegExp(`#u${b.id}$`));  // A new search starts with what the index holds; boards still run (lastRunAt stays empty).
+  const [bs] = await db.insert(schema.searches).values({ userId: b.id, name: "idx", keywords: "Zeta Analyst" }).returning();
+  const seeded = await seedFromIndex(b.id, bs.id);
+  assert.ok(seeded.newJobs >= 1, seeded.summary);
+  const [bsAfter] = await db.select().from(schema.searches).where(eq(schema.searches.id, bs.id));
+  assert.equal(bsAfter.lastRunAt, null);
+  assert.equal(searchKey("rozee", { ...iq, keywords: "Zeta Plumber,zeta  analyst" }), searchKey("rozee", iq));
+
+  // Crawler: a job just stored goes to every matching active search, without the search running.
+  const { matchNewJobs, crawlDue } = await import("@/lib/discover/crawl");
+  const [cs] = await db.insert(schema.searches).values({ userId: b.id, name: "crawl", keywords: "zeta courier", location: "Lahore" }).returning();
+  const [cj] = await upsertJobs([{ source: "mustakbil", company: CO, title: "Zeta Courier", location: "Lahore, Pakistan", url: "https://www.mustakbil.com/jobs/job/999999991" }]);
+  const [far] = await upsertJobs([{ source: "mustakbil", company: CO, title: "Zeta Courier", location: "Quetta", url: "https://www.mustakbil.com/jobs/job/999999992" }]);
+  assert.ok((await matchNewJobs([cj.id, far.id])) >= 1);
+  const got = await db.select().from(schema.userJobs).where(eq(schema.userJobs.userId, b.id));
+  assert.equal(got.find((g) => g.jobId === cj.id)?.searchId, cs.id, "linked to the search it matched");
+  assert.ok(!got.some((g) => g.jobId === far.id), "wrong city not linked");
+  assert.ok(crawlDue("rozee") && crawlDue("mansab"), "never-crawled boards are due");
   console.log("discover.check ok");
 } finally {
   await db.delete(schema.users).where(like(schema.users.username, "test_a5_%"));

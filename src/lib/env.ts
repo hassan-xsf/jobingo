@@ -18,5 +18,9 @@ export const env = {
   APPLY_CONCURRENCY: Number(process.env.APPLY_CONCURRENCY) || 3,
   DB_POOL_MAX: Number(process.env.DB_POOL_MAX) || 20,
   /** Job sources the server itself may fetch (empty = all, "none" = only users' extensions discover). */
+  /** Jobs older than this (and not seen for 14 days) are deleted nightly unless a user acted on them. */
+  PRUNE_JOB_DAYS: Number(process.env.PRUNE_JOB_DAYS) || 45,
+  /** Contacts finder + cold email (pages, worker jobs). Off until it's ready for everyone. */
+  COLD_EMAIL: bool(process.env.COLD_EMAIL, false),
   SERVER_SOURCES: (process.env.SERVER_SOURCES ?? "").split(",").map((s) => s.trim()).filter(Boolean),
 };

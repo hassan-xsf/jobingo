@@ -16,20 +16,24 @@ Volume matters, but sending hundreds of identical, irrelevant applications gets 
 | **Greenhouse, Lever, Ashby, SmartRecruiters, Workable** | Their public job-board APIs: free, structured and stable. A seed list of companies ships with the app, and discovery keeps adding more. |
 | **ATS web discovery** | Free web search (self-hosted [SearXNG](https://github.com/searxng/searxng), with DuckDuckGo as fallback) for queries like `site:jobs.lever.co "react intern"`, to find company boards you didn't know about. |
 | **LinkedIn** | LinkedIn's public, logged-out guest job search. No account is used. |
-| **Indeed** | A real browser, with a web-search fallback when Indeed shows a security check. |
-| **Remotive, RemoteOK, Arbeitnow** | Public remote-job APIs. |
+| **Indeed** | A real browser, with a web-search fallback when Indeed shows a security check. Pakistani (and UAE, Saudi, Indian, UK, Canadian, Australian, German) locations use that country's site, e.g. `pk.indeed.com`. |
+| **Rozee.pk, BrightSpyre, CareerOkay** | Pakistani job boards, from their logged-out search pages. |
+| **Bayt** | Pakistan and Gulf (UAE, Saudi, Qatar…) listings. Fetched only by the extension, because Bayt blocks server requests. |
+| **Talent.com, SimplyHired, Reed, Landing.jobs** | Big aggregators and national boards. Talent.com picks the country site from the search location (`pk.talent.com` for Pakistan); SimplyHired is US, Reed is UK, Landing.jobs is European tech. |
+| **Remotive, RemoteOK, Arbeitnow, Himalayas, Jobicy, We Work Remotely, Working Nomads, Remote First Jobs, Jobspresso, NoDesk, Arc.dev** | Public remote-job APIs, listing pages and RSS feeds. Most accept applicants from Pakistan. |
+| **Y Combinator jobs, Python.org, LaraJobs, VueJobs** | Startup and stack-specific boards. |
 | **HN "Who is hiring?"** | The monthly thread, via the Algolia API. |
 | **SimplifyJobs internship lists** | The community-maintained GitHub lists of internships and new-grad roles. |
 
 **Saved searches** (keywords, location, remote only, internship or full-time, maximum age, excluded words, which sources to use) run on a schedule. Jobs are deduplicated across sources, because the same posting often shows up on three or four boards.
 
-**Searches run in your browser when the extension is installed.** Every 5 minutes the extension asks the server which of your searches are due (each runs every 6 hours) and fetches them from your own browser and IP. That covers every source except ATS web discovery. The extension posts the raw jobs back, and the server only stores and scores them. LinkedIn and Indeed see a normal visitor instead of a datacenter IP, and the server does almost no scraping. Click **Find jobs now** in the popup to run all your searches at once. Chrome has to be open. The server worker waits an extra hour, so it only runs searches for users without the extension, or whose Chrome was closed (a search not run for 7 hours).
+**Searches run in your browser when the extension is installed.** Every 5 minutes the extension asks the server which of your searches are due (each runs every 6 hours) and fetches them from your own browser and IP. That covers every source except ATS web discovery, which the server still runs for you once per 6 hours after your browser's run (it needs the server's search engine). The extension posts the raw jobs back, and the server only stores and scores them. LinkedIn and Indeed see a normal visitor instead of a datacenter IP, and the server does almost no scraping. Click **Find jobs now** in the popup to run all your searches at once. Chrome has to be open. The server worker waits an extra hour, so it only runs searches for users without the extension, or whose Chrome was closed (a search not run for 7 hours).
 
 ### Your CVs, picked per job
 Upload several CVs, each aimed at a kind of role (for example "backend, node, api" and "data, python, ml"). Jobingo picks the best CV for each job by keyword matching, with no AI call. It never rewrites your CV and never invents experience.
 
 ### AI that doesn't drain your tokens
-Bring your own key: **OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Ollama (local, free), or any OpenAI-compatible endpoint.** Keys are encrypted at rest (AES-256-GCM).
+Bring your own key: **OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Cerebras, Mistral, DeepSeek, xAI Grok, Together, Fireworks, NVIDIA NIM, Hugging Face, Cohere, Ollama and LM Studio (local, free), or any OpenAI-compatible endpoint.** Gemini, Groq, Cerebras, Mistral, OpenRouter and Hugging Face all have free tiers. Keys are encrypted at rest (AES-256-GCM).
 
 - **Rules first.** Jobs get a free rule-based fit score. Only the top few above a threshold get an AI rerank, all batched into one call.
 - **Answer bank.** Every application question you (or the AI) answer is saved and reused, so the AI only ever sees questions that are genuinely new.
@@ -43,13 +47,16 @@ Bring your own key: **OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Ollama
 - **Apply to top matches from the extension.** In the popup, pick 3, 5, 10 or 20 and click **Open and fill**. Your best unapplied matches open in background tabs in your own browser and fill themselves. You go through the tabs and click Submit. This puts no browser load on the server, and it runs on your own IP with your own logins.
 - **Server auto-apply (opt-in, per user).** A headless browser on the server fills and submits hosted ATS forms that have no captcha. A hosted instance can turn it off for everyone with `WORKER_JOBS` (leave out `auto-apply`). It respects a daily cap and a minimum fit score, takes a screenshot of every form, and runs dry by default.
 
-### Cold email the people who hire
+### Cold email the people who hire (off for now)
+Turned off by default (`COLD_EMAIL=false`): the pages, buttons, actions and worker jobs are all disabled. Set `COLD_EMAIL=true` to turn it on.
 - **Contact finder.** Finds recruiters, hiring managers and engineering leads at a company through public web search, plus emails published on the company's own site.
 - **Email patterns.** Works out the company's address format (`first.last@`, `first@` …) from known addresses, then checks the MX records and, where the network allows it, the mailbox over SMTP.
 - **Sending.** Uses **your own Gmail/Outlook** (an app password) with a daily cap, a send window, minimum gaps between emails, a suppression list, one follow-up, and reply/bounce tracking over IMAP. Emails are written from a template, or by AI in a single call per email, and you review them before they go out.
 
 ### Track everything
 Each job moves through new → saved → applied → interview → offer, with every application attempt, email and background job run logged, so you can see which CV, source and template actually gets replies.
+
+A nightly **prune** job deletes jobs posted more than `PRUNE_JOB_DAYS` (default 45) ago that haven't been seen for 14 days, unless you saved or applied to them, plus expired caches and month-old run logs.
 
 ---
 
@@ -106,6 +113,19 @@ npm run ext:build
 
 Then open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose `extension/dist`. Open the extension popup and sign in with your server URL (`http://localhost:3100`), username and password.
 
+The gear icon in the popup opens the extension's settings, which are saved in this browser:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Search in the background | on | Runs your due searches from this browser. Off: only **Find jobs now** runs them. |
+| Check every | 5 min | 5, 15, 30 or 60 minutes between background checks. |
+| Sources this browser may use | all | Untick a site (e.g. LinkedIn) to never fetch it from this browser. |
+| Show the Jobingo button | on | The floating panel on job and application pages. |
+| Auto-fill opened matches | on | Tabs from **Open and fill** fill themselves. |
+| Keep filling multi-step forms | on | Fills each new step on Workday or Easy Apply. |
+| Ask AI for new questions | on | Off: answers come only from your answer bank. |
+| Attach my best CV | on | Attaches the CV that best matches the job. |
+
 ---
 
 ## Configuration
@@ -119,6 +139,7 @@ Then open `chrome://extensions`, turn on **Developer mode**, click **Load unpack
 | `DRY_RUN` | `true` | `true` fills forms and renders emails but **never submits or sends.** |
 | `PLAYWRIGHT_HEADLESS` | `true` | `false` lets you watch the browser work. |
 | `AI_MOCK` | `false` | `true` replaces every AI call with a built-in mock (tests/CI). |
+| `COLD_EMAIL` | `false` | `true` turns on contacts and cold email (pages, actions, worker jobs). |
 
 Worker-only variables:
 
@@ -131,6 +152,7 @@ Worker-only variables:
 | `WORKER_CONCURRENCY` | `8` | Users processed in parallel per job. Each user's own sends and applications stay one at a time. |
 | `APPLY_CONCURRENCY` | `3` | Server auto-apply browser tabs open at once (about 150 MB each). |
 | `DB_POOL_MAX` | `20` | Postgres connections per process (web and worker each have their own pool). |
+| `PRUNE_JOB_DAYS` | `45` | The nightly `prune` job deletes jobs older than this that nobody saved or applied to. |
 | `SERVER_SOURCES` | all | Comma-separated source ids the server itself may fetch for users without the extension, for example `greenhouse,lever,remotive`. `none` turns server discovery off, so only users' extensions find jobs. On a small VPS, use `none` or the light API sources, and leave out `linkedin` and `indeed`. |
 
 Many users with the same search share one fetch per source. Web search results are cached for 6 hours in Postgres (`fetch_cache`), so the web app and every worker share them. Company job boards are cached for 30 minutes inside each process.

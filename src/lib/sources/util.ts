@@ -165,10 +165,21 @@ const SUFFIXES = ["s", "ing", "ship", "ships"];
  * Whole word with light stemming: engineer ↔ engineers ↔ engineering, intern ↔ interns ↔ internship,
  * but not intern ↔ internal.
  */
+const stem = (w: string) => SUFFIXES.reduce((b, s) => (b.length > s.length + 2 && b.endsWith(s) ? b.slice(0, -s.length) : b), w);
+
 export function wordIn(padded: string, w: string): boolean {
-  const base = SUFFIXES.reduce((b, s) => (b.length > s.length + 2 && b.endsWith(s) ? b.slice(0, -s.length) : b), w);
+  const base = stem(w);
   return [base, ...SUFFIXES.map((s) => base + s)].some((v) => padded.includes(` ${v} `));
 }
+
+/**
+ * Word stems of all keyword groups. A job matchesQuery() only if its title contains at least one of them, so
+ * "title contains any stem" is a safe pre-filter (SQL ILIKE) before running matchesQuery on the rows.
+ */
+export const keywordStems = (keywords: string) => [...new Set(keywords.split(",").flatMap((g) => norm(g).split(" ")).filter(Boolean).map(stem))];
+
+/** One spelling per query: "Node , React Dev" and "react dev, node" → "node,react dev". Cache keys use it. */
+export const normalKeywords = (keywords: string) => [...new Set(keywords.split(",").map(norm).filter(Boolean))].sort().join(",");
 
 /** Title-case a slug: "open-ai_labs" → "Open Ai Labs". */
 export function slugToName(slug: string): string {

@@ -51,6 +51,7 @@ export async function ashbyBoard(slug: string): Promise<AshbyJob[]> {
 
 export const ashbySource: JobSource = {
   id: "ashby",
+  region: "ats",
   name: "Ashby",
   kind: "free, public job-board API",
   async search(q) {

@@ -41,6 +41,7 @@ export function mapRemotive(jobs: RemotiveJob[]): RawJob[] {
 
 export const remotiveSource: JobSource = {
   id: "remotive",
+  region: "remote",
   name: "Remotive",
   kind: "free public API, remote only",
   async search(q) {

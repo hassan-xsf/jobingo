@@ -38,10 +38,31 @@ export interface RawJob {
   postedAt?: Date | null;
 }
 
+/** Groups sources in the UI. Order here = display order. */
+export const REGIONS = {
+  pk: "Pakistan",
+  gulf: "Gulf (UAE, Saudi, Qatar…)",
+  global: "Global job boards",
+  remote: "Remote-only boards",
+  tech: "Startups & tech niches",
+  ats: "Company career pages (ATS)",
+} as const;
+export type Region = keyof typeof REGIONS;
+
 export interface JobSource {
   id: string;
   name: string;
   /** Shown in the UI: "free, public API", "logged-out scrape", etc. */
   kind: string;
+  region: Region;
+  /** Only the user's browser (extension) can fetch it: the site blocks server fetches. The server skips it. */
+  browserOnly?: boolean;
+  /** Only the server can run it (needs its search engine + DB). Runs for extension users too, after their browser run. */
+  serverOnly?: boolean;
   search(q: SourceQuery): Promise<RawJob[]>;
+  /**
+   * Newest jobs on the board, page n (1-based), no query: the crawler polls page 1 every few minutes and pages on
+   * only while pages still bring new jobs. [] = past the last page.
+   */
+  latest?(page: number): Promise<RawJob[]>;
 }

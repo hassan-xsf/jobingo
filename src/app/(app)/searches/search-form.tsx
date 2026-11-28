@@ -5,6 +5,7 @@ import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select } from "@/components/ui/input";
 import { saveSearch } from "@/app/actions/searches";
+import { REGIONS, type Region } from "@/lib/sources/types";
 
 export interface SearchValues {
   id?: number;
@@ -19,23 +20,27 @@ export interface SearchValues {
   active: boolean;
 }
 
-const EMPTY: SearchValues = { name: "", keywords: "", location: "", remoteOnly: false, jobType: "any", sources: [], excludeKeywords: "", maxAgeDays: 14, active: true };
+// Pakistan first: new searches start in Pakistan with the Pakistani boards ticked.
+const EMPTY: SearchValues = { name: "", keywords: "", location: "Pakistan", remoteOnly: false, jobType: "any", sources: [], excludeKeywords: "", maxAgeDays: 14, active: true };
 
 const PRESETS: { label: string; v: Partial<SearchValues> }[] = [
-  { label: "SWE internships (US)", v: { name: "SWE internships US", keywords: "software engineer intern, software engineering intern, swe intern", location: "United States", jobType: "internship", maxAgeDays: 21, excludeKeywords: "clearance, phd" } },
-  { label: "Remote React", v: { name: "Remote React", keywords: "react developer, frontend engineer, front end developer", remoteOnly: true, jobType: "fulltime", excludeKeywords: "senior, staff, principal" } },
-  { label: "New grad SWE", v: { name: "New grad SWE", keywords: "new grad software engineer, junior software engineer, entry level software engineer", jobType: "fulltime", maxAgeDays: 14, excludeKeywords: "senior, staff, principal, lead" } },
-  { label: "New grad data", v: { name: "New grad data", keywords: "data analyst, junior data scientist, data engineer new grad", jobType: "fulltime", excludeKeywords: "senior, staff, principal" } },
-  { label: "Data/ML internships", v: { name: "Data & ML internships", keywords: "data science intern, machine learning intern, data analyst intern", jobType: "internship", maxAgeDays: 21 } },
-  { label: "Remote backend", v: { name: "Remote backend", keywords: "backend engineer, node.js developer, python developer", remoteOnly: true, jobType: "any" } },
+  { label: "Software jobs (Lahore)", v: { name: "Software jobs Lahore", keywords: "software engineer, web developer, full stack developer, react developer", location: "Lahore, Pakistan", jobType: "fulltime", excludeKeywords: "senior, lead, manager" } },
+  { label: "Software jobs (Karachi)", v: { name: "Software jobs Karachi", keywords: "software engineer, web developer, full stack developer", location: "Karachi, Pakistan", jobType: "fulltime" } },
+  { label: "Software jobs (Islamabad)", v: { name: "Software jobs Islamabad", keywords: "software engineer, web developer, full stack developer", location: "Islamabad, Pakistan", jobType: "fulltime" } },
+  { label: "Internships (Pakistan)", v: { name: "Internships Pakistan", keywords: "intern, internship, trainee", jobType: "internship", maxAgeDays: 21 } },
+  { label: "Government jobs", v: { name: "Government jobs", keywords: "officer, assistant, computer operator, lecturer", maxAgeDays: 30 } },
+  { label: "NGO & UN jobs", v: { name: "NGO & UN jobs", keywords: "program officer, project officer, monitoring evaluation, field officer", maxAgeDays: 30 } },
+  { label: "Remote from Pakistan", v: { name: "Remote from Pakistan", keywords: "react developer, backend engineer, full stack developer", location: "", remoteOnly: true, jobType: "fulltime" } },
 ];
 
-export function SearchForm({ sources, initial, onDone }: { sources: { id: string; name: string; kind: string }[]; initial?: SearchValues; onDone?: () => void }) {
-  const [v, setV] = useState<SearchValues>(initial ?? EMPTY);
+export function SearchForm({ sources, initial, onDone }: { sources: { id: string; name: string; kind: string; region: Region; ext: boolean }[]; initial?: SearchValues; onDone?: () => void }) {
+  const blank: SearchValues = { ...EMPTY, sources: sources.filter((s) => s.region === "pk").map((s) => s.id) };
+  const [v, setV] = useState<SearchValues>(initial ?? blank);
   // Remount uncontrolled inputs when a preset is applied.
   const [rev, setRev] = useState(0);
   const apply = (p: Partial<SearchValues>) => {
-    setV({ ...EMPTY, ...p });
+    // "Remote from Pakistan" spans every board; the rest stay on the Pakistani ones.
+    setV({ ...blank, ...(p.remoteOnly ? { sources: [] } : {}), ...p });
     setRev((r) => r + 1);
   };
   return (
@@ -58,7 +63,7 @@ export function SearchForm({ sources, initial, onDone }: { sources: { id: string
         <Field label="Keywords" hint="Comma = alternatives: “react developer, frontend engineer”" htmlFor={`kw-${rev}`}>
           <Input id={`kw-${rev}`} name="keywords" defaultValue={v.keywords} required maxLength={300} />
         </Field>
-        <Field label="Location" hint="Empty = anywhere" htmlFor={`loc-${rev}`}>
+        <Field label="Location" hint="City or “Pakistan”; empty = anywhere" htmlFor={`loc-${rev}`}>
           <Input id={`loc-${rev}`} name="location" defaultValue={v.location} maxLength={120} />
         </Field>
         <Field label="Job type" htmlFor={`jt-${rev}`}>
@@ -77,16 +82,27 @@ export function SearchForm({ sources, initial, onDone }: { sources: { id: string
           <Input id={`age-${rev}`} name="maxAgeDays" type="number" min={1} max={90} defaultValue={v.maxAgeDays} />
         </Field>
         <fieldset className="sm:col-span-2">
-          <legend className="mb-1.5 text-xs font-medium text-muted">Sources (none checked = all)</legend>
-          <div className="grid gap-1.5 sm:grid-cols-3">
-            {sources.map((s) => (
-              <label key={s.id} className="flex items-start gap-2 text-[13px]">
-                <Checkbox name="sources" value={s.id} defaultChecked={v.sources.includes(s.id)} className="mt-0.5" />
-                <span>
-                  {s.name} <span className="text-2xs text-subtle">{s.kind}</span>
-                </span>
-              </label>
-            ))}
+          <legend className="mb-1.5 text-xs font-medium text-muted">Sources (none checked = all {sources.length}; “ext” = searched by the Jobingo extension)</legend>
+          <div className="space-y-3">
+            {(Object.keys(REGIONS) as Region[]).map((r) => {
+              const group = sources.filter((s) => s.region === r);
+              return group.length ? (
+                <div key={r}>
+                  <p className="mb-1 text-2xs font-semibold uppercase tracking-wide text-subtle">{REGIONS[r]}</p>
+                  <div className="grid gap-1.5 sm:grid-cols-3">
+                    {group.map((s) => (
+                      <label key={s.id} className="flex items-start gap-2 text-[13px]" title={s.kind}>
+                        <Checkbox name="sources" value={s.id} defaultChecked={v.sources.includes(s.id)} className="mt-0.5" />
+                        <span>
+                          {s.name}
+                          {s.ext ? <span className="ml-1 rounded border border-border px-1 text-[10px] text-subtle">ext</span> : null}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ) : null;
+            })}
           </div>
         </fieldset>
         <div className="flex flex-wrap items-center gap-4 sm:col-span-2">

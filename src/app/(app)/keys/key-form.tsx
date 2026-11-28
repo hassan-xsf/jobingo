@@ -12,6 +12,7 @@ export interface ProviderMeta {
   fast: string;
   smart: string;
   needsKey: boolean;
+  keyUrl?: string;
 }
 
 export interface KeyValues {
@@ -59,7 +60,19 @@ export function KeyForm({ action, providers, initial }: { action: FormAction; pr
       </Field>
       <Field
         label="API key"
-        hint={initial ? "Leave empty to keep the saved key" : meta.needsKey ? "Encrypted at rest with APP_SECRET" : "Not needed for this provider"}
+        hint={
+          <>
+            {initial ? "Leave empty to keep the saved key" : meta.needsKey ? "Encrypted at rest with APP_SECRET" : "Not needed for this provider"}
+            {meta.keyUrl ? (
+              <>
+                {" · "}
+                <a href={meta.keyUrl} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                  Get a {meta.name.replace(/ \(.*\)$/, "")} key
+                </a>
+              </>
+            ) : null}
+          </>
+        }
         className="sm:col-span-2"
       >
         <Input name="apiKey" type="password" autoComplete="off" placeholder={initial ? "••••••••" : "sk-..."} required={!initial && meta.needsKey} />

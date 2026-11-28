@@ -1,4 +1,4 @@
-/**
+﻿/**
  * End-to-end: real /api/ext logic (real DB, AI_MOCK) behind a tiny HTTP server, the built extension loaded in Chromium.
  * Fills a local fixture form (and submits only that local fixture), then fills a real public Lever form WITHOUT submitting.
  *   node extension/build.mjs && npx tsx extension/test/e2e.ts [--real-url <application url>]
@@ -15,6 +15,13 @@ import { chromium } from "playwright";
 const { db, schema, sqlClient } = await import("@/db");
 const { createUser } = await import("@/lib/auth");
 const { issueToken } = await import("@/lib/ext/auth");
+const { BROWSER_UA } = await import("@/lib/sources/util");
+{
+  // The browser runs every server source except ATS web discovery (needs the server's search engine).
+  const { BROWSER_SOURCES } = await import("../src/discovery");
+  const { SOURCES } = await import("@/lib/sources");
+  assert.deepEqual(BROWSER_SOURCES.map((s) => s.id), SOURCES.map((s) => s.id).filter((id) => id !== "ats-search"));
+}
 const routes = {
   "GET /api/ext/me": (u: number) => ({ id: u, username: "e2e" }),
   "GET /api/ext/bundle": (u: number) => import("@/lib/ext/api").then((m) => m.getBundle(u)),
@@ -62,21 +69,24 @@ const server = createServer(async (req, res) => {
 await new Promise<void>((r) => server.listen(0, r));
 const port = (server.address() as { port: number }).port;
 const base = `http://localhost:${port}`;
+// Different origin from the server: the widget hides on Jobingo's own pages.
+const site = `http://127.0.0.1:${port}`;
 
 let queueJobId: number | null = null;
 const profileDir = mkdtempSync(join(tmpdir(), "jobingo-e2e-"));
 const ctx = await chromium.launchPersistentContext(profileDir, {
   channel: "chromium",
   headless: true,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  // A real user's Chrome doesn't say "HeadlessChrome"; sites like Bayt 403 that UA.
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, `--user-agent=${BROWSER_UA}`],
 });
 try {
   const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent("serviceworker"));
   await sw.evaluate(([server, token]) => chrome.storage.local.set({ server, token }), [base, token]);
 
-  // ── fixture ──
+  // â”€â”€ fixture â”€â”€
   const page = await ctx.newPage();
-  await page.goto(`${base}/fixture.html`);
+  await page.goto(`${site}/fixture.html?job=1`);
   await page.locator("#jobingo-widget-host").waitFor({ state: "attached" });
   await page.locator("#jobingo-widget-host button#f").click();
   await page.locator("#jobingo-widget-host #m").filter({ hasText: /Filled/ }).waitFor({ timeout: 15_000 });
@@ -98,7 +108,7 @@ try {
   assert.equal(await v("#untouched"), "already typed", "never overwrites what the user typed");
   console.log(`fixture: ${status}`);
 
-  // The user edits an answer, then submits the local fixture → learned + recorded.
+  // The user edits an answer, then submits the local fixture â†’ learned + recorded.
   await page.fill("#color", "Blue");
   await page.click("#submit");
   for (let i = 0; i < 50; i++) {
@@ -114,9 +124,9 @@ try {
   assert.equal(app.cvId, cv.id);
   console.log("fixture: submit learned answers + recorded application");
 
-  // ── apply queue: popup "Open and fill" opens the top match in a background tab and fills it ──
+  // â”€â”€ apply queue: popup "Open and fill" opens the top match in a background tab and fills it â”€â”€
   const { upsertJobs, linkUserJobs } = await import("@/lib/sources/store");
-  const [qJob] = await upsertJobs([{ source: "e2e", url: `${base}/fixture.html?job=${Date.now()}`, title: "Queue Test Engineer", company: "E2E Queue Co" }]);
+  const [qJob] = await upsertJobs([{ source: "e2e", url: `${site}/fixture.html?job=${Date.now()}`, title: "Queue Test Engineer", company: "E2E Queue Co" }]);
   queueJobId = qJob.id;
   await linkUserJobs(userId, null, [qJob.id]);
   await db.update(schema.userJobs).set({ score: 95 }).where(eq(schema.userJobs.jobId, qJob.id));
@@ -134,19 +144,24 @@ try {
   await popup.locator("#msg").filter({ hasText: /No new matches/ }).waitFor({ timeout: 15_000 });
   console.log("queue: opened top match in a background tab and filled it; second click doesn't reopen it");
 
-  // ── discovery: popup "Find jobs now" fetches the search from this browser and posts the jobs back ──
+  // â”€â”€ discovery: popup "Find jobs now" fetches the search from this browser and posts the jobs back â”€â”€
   assert.ok(await sw.evaluate(() => chrome.alarms.get("discover")), "5-minute discovery alarm registered");
   await sw.evaluate(() => chrome.alarms.clear("discover")); // so it can't race the click below
-  const [search] = await db.insert(schema.searches).values({ userId, name: "e2e", keywords: "software engineer", remoteOnly: true, sources: ["remotive", "linkedin"] }).returning();
+  const [search] = await db.insert(schema.searches).values({ userId, name: "e2e", keywords: "software engineer", remoteOnly: true, sources: ["remotive", "linkedin", "himalayas"] }).returning();
+  // Pakistan: Bayt blocks server fetches but serves a real browser; Indeed goes to pk.indeed.com.
+  const [pk] = await db.insert(schema.searches).values({ userId, name: "e2e-pk", keywords: "software engineer", location: "Lahore", sources: ["bayt", "indeed"] }).returning();
   await popup.locator("#discover").click();
-  await popup.locator("#msg").filter({ hasText: /^Ran 1 search/ }).waitFor({ timeout: 200_000 });
+  await popup.locator("#msg").filter({ hasText: /^Ran 2 search/ }).waitFor({ timeout: 300_000 });
+  const [pkRan] = await db.select().from(schema.searches).where(eq(schema.searches.id, pk.id));
+  console.log(`discover pk: ${pkRan.lastResult}`);
+  assert.match(pkRan.lastResult ?? "", /bayt \d+/, "Bayt jobs fetched from the browser");
   const [ran] = await db.select().from(schema.searches).where(eq(schema.searches.id, search.id));
   const linked = await db.select().from(schema.userJobs).where(and(eq(schema.userJobs.userId, userId), eq(schema.userJobs.searchId, search.id)));
   console.log(`discover: ${await popup.locator("#msg").textContent()} | ${ran.lastResult}`);
   assert.ok(ran.lastRunAt, "search marked run");
   assert.ok(linked.length > 0, "jobs found in the browser were stored and linked");
 
-  // ── real public form, fill only ──
+  // â”€â”€ real public form, fill only â”€â”€
   const real = await ctx.newPage();
   await real.goto(realUrl, { waitUntil: "networkidle" });
   await real.waitForTimeout(1500); // SPA hydration can re-mount the widget

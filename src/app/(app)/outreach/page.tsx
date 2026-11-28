@@ -29,6 +29,7 @@ const TABS = ["drafts", "queue", "sent", "mailbox", "suppressions"] as const;
 type Tab = (typeof TABS)[number];
 
 export default async function OutreachPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  if (!env.COLD_EMAIL) return <PageHeader title="Cold email is coming soon" description="Contacts and cold email are turned off on this server for now." />;
   const userId = await requireUserId();
   const sp = await searchParams;
   const tab: Tab = (TABS as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as Tab) : "drafts";

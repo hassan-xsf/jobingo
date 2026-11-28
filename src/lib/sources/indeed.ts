@@ -1,6 +1,6 @@
 import { env } from "@/lib/env";
 import { BROWSER_UA, webSearch } from "@/lib/search";
-import { CHALLENGE, indeedSearchUrl, PAGES, parseIndeedSearchHtml, parseIndeedSearchResults } from "./indeed-parse";
+import { CHALLENGE, indeedHost, indeedSearchUrl, PAGES, parseIndeedSearchHtml, parseIndeedSearchResults } from "./indeed-parse";
 import type { JobSource, RawJob, SourceQuery } from "./types";
 import { matchesQuery, pLimit } from "./util";
 
@@ -30,7 +30,7 @@ async function browserSearch(q: SourceQuery): Promise<RawJob[] | null> {
       const res = await page.goto(indeedSearchUrl(q, i * 10), { waitUntil: "domcontentloaded", timeout: 30_000 });
       await page.waitForTimeout(2000);
       if (res?.status() === 403 || CHALLENGE.test(await page.title())) return i ? jobs : null;
-      const cards = parseIndeedSearchHtml(await page.content());
+      const cards = parseIndeedSearchHtml(await page.content(), indeedHost(q.location));
       if (!cards.length) break;
       jobs.push(...cards.filter((c) => !jobs.some((j) => j.externalId === c.externalId)));
     }
@@ -42,6 +42,7 @@ async function browserSearch(q: SourceQuery): Promise<RawJob[] | null> {
 
 export const indeedSource: JobSource = {
   id: "indeed",
+  region: "global",
   name: "Indeed",
   kind: "real browser (Playwright), search-engine fallback",
   async search(q) {

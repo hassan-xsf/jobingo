@@ -17,5 +17,5 @@ await build({
   alias: { "@": join(here, "..", "src") },
   logLevel: "warning",
 });
-for (const f of ["manifest.json", "src/popup.html"]) cpSync(join(here, f), join(dist, f.replace("src/", "")));
+for (const f of ["manifest.json", "src/popup.html", "fonts", "icons"]) cpSync(join(here, f), join(dist, f.replace("src/", "")), { recursive: true });
 console.log("extension built →", dist);

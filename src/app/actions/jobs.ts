@@ -2,12 +2,15 @@
 
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { autoApply } from "@/lib/apply/auto";
 import { findContactsForJob } from "@/lib/contacts";
 import { requireUserId } from "@/lib/current-user";
+import { linkUserJobs } from "@/lib/sources/store";
 import { draftEmailForJob } from "@/lib/email/compose";
+import { coldEmailOff } from "./cold-email";
 import { fail, ok, toFailure, type ActionResult } from "./result";
 
 const Status = z.enum(["new", "saved", "applying", "applied", "interview", "offer", "rejected", "hidden"]);
@@ -92,6 +95,8 @@ export async function saveJobNotes(_: ActionResult | null, fd: FormData): Promis
 }
 
 export async function findContactsAction(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const owned = await ownedJobId(fd);
     if (!owned) return fail("Job not found");
@@ -104,6 +109,8 @@ export async function findContactsAction(_: ActionResult | null, fd: FormData): 
 }
 
 export async function draftEmailAction(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const owned = await ownedJobId(fd);
     if (!owned) return fail("Job not found");
@@ -128,4 +135,16 @@ export async function autoApplyAction(_: ActionResult | null, fd: FormData): Pro
   } catch (err) {
     return toFailure(err);
   }
+}
+
+/** Browse → open a job from the shared index: add it to the user's jobs (no search), then show its page. */
+export async function openJob(fd: FormData): Promise<void> {
+  const userId = await requireUserId();
+  const jobId = Number(fd.get("jobId"));
+  if (!Number.isInteger(jobId) || jobId <= 0) notFound();
+  const [job] = await db.select({ id: schema.jobs.id, fp: schema.jobs.fingerprint }).from(schema.jobs).where(eq(schema.jobs.id, jobId));
+  // Another user's private browser find is not browsable.
+  if (!job || (job.fp.includes("#u") && !job.fp.endsWith(`#u${userId}`))) notFound();
+  await linkUserJobs(userId, null, [jobId]);
+  redirect(`/jobs/${jobId}`);
 }

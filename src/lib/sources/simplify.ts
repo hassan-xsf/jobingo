@@ -75,6 +75,7 @@ async function allListings(): Promise<RawJob[]> {
 
 export const simplifySource: JobSource = {
   id: "simplify",
+  region: "tech",
   name: "SimplifyJobs lists (internships, new grad)",
   kind: "free curated GitHub lists",
   async search(q) {

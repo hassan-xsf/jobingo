@@ -3,6 +3,7 @@ import Link from "next/link";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Briefcase, CheckCircle2, Circle, Mail, Sparkles, Star } from "lucide-react";
 import { db, schema } from "@/db";
+import { env } from "@/lib/env";
 import { requireUserId } from "@/lib/current-user";
 import { getSetting } from "@/lib/settings";
 import { tokensToday } from "@/lib/ai";
@@ -53,7 +54,7 @@ export default async function OverviewPage() {
     { done: keys.n > 0, label: "Add an AI key (optional, unlocks AI drafts and reranking)", href: "/keys" },
     { done: cvs.n > 0, label: "Upload at least one CV", href: "/profile" },
     { done: searches.n > 0, label: "Create a job search", href: "/searches" },
-    { done: !!email.passwordEnc, label: "Connect your mailbox for cold email", href: "/outreach" },
+    ...(env.COLD_EMAIL ? [{ done: !!email.passwordEnc, label: "Connect your mailbox for cold email", href: "/outreach" }] : []),
     { done: tokensExt.n > 0, label: "Install the Chrome extension for one-click autofill (see README, Chrome extension)", href: "" },
   ];
 
@@ -65,7 +66,7 @@ export default async function OverviewPage() {
           <StatCard label="New matches" value={formatNumber(s.new ?? 0)} sub={`${formatNumber(s.saved ?? 0)} saved`} icon={<Briefcase />} tone="sky" />
           <StatCard label="Applied" value={formatNumber((s.applied ?? 0) + (s.interview ?? 0) + (s.offer ?? 0) + (s.rejected ?? 0))} sub={`${formatNumber(s.rejected ?? 0)} rejected`} icon={<Star />} tone="indigo" />
           <StatCard label="Interviews / offers" value={`${formatNumber(s.interview ?? 0)} / ${formatNumber(s.offer ?? 0)}`} icon={<Star />} tone="green" />
-          <StatCard label="Cold emails" value={formatNumber(e.sent)} sub={`${formatNumber(e.sentToday)} today · ${formatNumber(e.replied)} replies`} icon={<Mail />} tone="violet" />
+          {env.COLD_EMAIL ? <StatCard label="Cold emails" value={formatNumber(e.sent)} sub={`${formatNumber(e.sentToday)} today · ${formatNumber(e.replied)} replies`} icon={<Mail />} tone="violet" /> : <StatCard label="Jobs tracked" value={formatNumber(Object.values(s).reduce((a, b) => a + (b ?? 0), 0))} sub="across every status" icon={<Briefcase />} tone="violet" />}
         </div>
         <StatCard
           label="AI tokens today"

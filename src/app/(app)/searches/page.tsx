@@ -21,12 +21,12 @@ export default async function SearchesPage() {
     .where(eq(schema.userJobs.userId, userId))
     .groupBy(schema.userJobs.searchId);
   const jobCount = new Map(counts.map((c) => [c.searchId, c.n]));
-  const sources = SOURCES.map((s) => ({ id: s.id, name: s.name, kind: s.kind }));
+  const sources = SOURCES.map((s) => ({ id: s.id, name: s.name, kind: s.kind, region: s.region, ext: !!s.browserOnly }));
   const sourceName = new Map(sources.map((s) => [s.id, s.name]));
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Searches" description="Saved searches run across every job source every 6 hours. New jobs are scored for free; only the best few use your AI key." />
+      <PageHeader title="Searches" description="New jobs from every board reach your searches within minutes, and each search re-runs on every board every 6 hours. New jobs are scored for free; only the best few use your AI key." />
 
       <Card>
         <CardHeader title="New search" />
@@ -43,28 +43,27 @@ export default async function SearchesPage() {
           <ul className="divide-y divide-border">
             {searches.map((s) => (
               <li key={s.id} className="space-y-2 px-4 py-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[13px] font-medium text-fg">{s.name}</span>
                       <Pill tone={s.active ? "green" : "neutral"}>{s.active ? "Active" : "Paused"}</Pill>
                       {s.remoteOnly ? <Pill tone="teal" dot={false}>Remote</Pill> : null}
                       {s.jobType !== "any" ? <Pill tone="sky" dot={false}>{s.jobType}</Pill> : null}
-                      <Link href={`/jobs?search=${s.id}`} className="text-2xs text-accent hover:underline">
-                        {jobCount.get(s.id) ?? 0} jobs
-                      </Link>
                     </div>
                     <p className="mt-0.5 text-xs text-muted">
-                      “{s.keywords}”{s.location ? ` in ${s.location}` : ""} · last {s.maxAgeDays}d ·{" "}
-                      {s.sources.length ? s.sources.map((id) => sourceName.get(id) ?? id).join(", ") : "all sources"}
+                      “{s.keywords}”{s.location ? ` in ${s.location}` : ""} · last {s.maxAgeDays}d
                       {s.excludeKeywords ? ` · excluding ${s.excludeKeywords}` : ""}
+                    </p>
+                    <p className="mt-0.5 line-clamp-1 text-2xs text-subtle" title={s.sources.map((id) => sourceName.get(id) ?? id).join(", ")}>
+                      {s.sources.length ? `${s.sources.length} boards: ${s.sources.map((id) => sourceName.get(id) ?? id).join(", ")}` : "All boards"}
                     </p>
                     <p className="mt-0.5 text-2xs text-subtle">
                       Last run: {s.lastRunAt ? <RelativeTime value={s.lastRunAt} /> : "never"}
                       {s.lastResult ? ` · ${s.lastResult}` : ""}
                     </p>
                   </div>
-                  <SearchRowActions id={s.id} active={s.active} />
+                  <SearchRowActions id={s.id} active={s.active} jobs={jobCount.get(s.id) ?? 0} />
                 </div>
                 <Expandable summary="Edit" className="text-xs">
                   <SearchForm

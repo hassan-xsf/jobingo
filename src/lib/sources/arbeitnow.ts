@@ -52,6 +52,7 @@ export function mapArbeitnow(jobs: ArbeitnowJob[]): RawJob[] {
 
 export const arbeitnowSource: JobSource = {
   id: "arbeitnow",
+  region: "global",
   name: "Arbeitnow",
   kind: "free public API (EU focus)",
   async search(q) {

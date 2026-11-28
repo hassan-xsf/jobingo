@@ -145,6 +145,8 @@ export const searches = pgTable("searches", {
   active: boolean().notNull().default(true),
   lastRunAt: timestamp({ withTimezone: true }),
   lastResult: text(),
+  /** Last time the server ran it (all its sources, or just the server-only ones after an extension run). */
+  serverRunAt: timestamp({ withTimezone: true }),
   createdAt: now(),
 });
 

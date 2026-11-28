@@ -4,41 +4,187 @@
     <meta charset="utf-8" />
     <title>Jobingo</title>
     <style>
-      :root { color-scheme: light dark; }
-      body { font: 13px system-ui, sans-serif; width: 280px; margin: 0; padding: 12px; background: #111827; color: #f9fafb; }
-      h1 { font-size: 15px; margin: 0 0 8px; }
-      label { display: block; font-size: 12px; color: #d1d5db; margin-top: 6px; }
-      input { width: 100%; box-sizing: border-box; padding: 6px; border-radius: 6px; border: 1px solid #374151; background: #1f2937; color: inherit; font: inherit; }
-      button { font: inherit; border: 0; border-radius: 6px; padding: 7px 10px; cursor: pointer; background: #2563eb; color: #fff; width: 100%; margin-top: 8px; }
-      button.s { background: #374151; }
-      #msg { margin-top: 8px; font-size: 12px; color: #d1d5db; min-height: 1em; }
-      .row { display: flex; justify-content: space-between; align-items: center; }
+      /* Same palette and font as the web app (src/app/globals.css). */
+      @font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+      :root {
+        color-scheme: dark;
+        --bg: #000; --surface: #0c0c0c; --surface-2: #141415; --surface-3: #1e1e20; --border: #242427; --border-strong: #36363a;
+        --fg: #f0f0f2; --muted: #a3a3aa; --subtle: #73737c;
+        --accent: #34d399; --accent-strong: #10b981; --accent-fg: #03140e; --amber: #f0b448;
+      }
+      * { box-sizing: border-box; }
+      body {
+        font: 13px/1.5 "Inter", ui-sans-serif, system-ui, sans-serif; font-feature-settings: "cv11", "ss01";
+        width: 360px; margin: 0; background: var(--bg); color: var(--fg); -webkit-font-smoothing: antialiased;
+      }
       [hidden] { display: none !important; }
+      header { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px; border-bottom: 1px solid var(--border); position: relative; overflow: hidden; }
+      header::before { content: ""; position: absolute; inset: -60px auto auto -40px; width: 200px; height: 120px; background: radial-gradient(closest-side, rgba(52, 211, 153, .16), transparent); pointer-events: none; }
+      .logo { width: 30px; height: 30px; flex: none; position: relative; }
+      .brand { flex: 1; min-width: 0; position: relative; }
+      .brand b { display: block; font-size: 15px; font-weight: 650; letter-spacing: -.015em; }
+      .brand span { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .icon-btn { background: transparent; color: var(--muted); border: 1px solid transparent; width: 30px; height: 30px; padding: 0; border-radius: 8px; cursor: pointer; display: grid; place-items: center; position: relative; }
+      .icon-btn:hover { background: var(--surface-2); border-color: var(--border); color: var(--fg); }
+      .icon-btn svg { width: 16px; height: 16px; }
+      main { padding: 12px; display: grid; gap: 10px; }
+      .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: grid; gap: 9px; box-shadow: 0 1px 0 0 rgba(255,255,255,.03) inset; }
+      .card h2 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 550; }
+      .hint { font-size: 12px; color: var(--subtle); margin: 0; }
+      button { font: inherit; border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; cursor: pointer; font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 7px; transition: background .15s, border-color .15s, color .15s; }
+      button svg { width: 15px; height: 15px; flex: none; }
+      button:disabled { opacity: .6; cursor: progress; }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .primary { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+      .primary:hover { background: var(--accent-strong); }
+      .secondary { background: var(--surface-2); color: var(--fg); border-color: var(--border); }
+      .secondary:hover { background: var(--surface-3); border-color: var(--border-strong); }
+      .danger:hover { color: #f56262; border-color: rgba(245, 98, 98, .35); }
+      .row { display: flex; gap: 8px; align-items: center; }
+      .grow { flex: 1; }
+      .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      input, select { font: inherit; color: var(--fg); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; width: 100%; }
+      input:hover, select:hover { border-color: var(--border-strong); }
+      input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(52, 211, 153, .15); }
+      select { width: auto; padding-right: 6px; cursor: pointer; }
+      label.f { display: grid; gap: 5px; font-size: 12px; color: var(--muted); font-weight: 500; }
+      .stat { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+      .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--subtle); flex: none; }
+      .dot.on { background: var(--accent); box-shadow: 0 0 0 3px rgba(52, 211, 153, .18); }
+      .dot.off { background: var(--amber); box-shadow: 0 0 0 3px rgba(240, 180, 72, .15); }
+      /* settings rows */
+      .opt { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 2px 0; }
+      .opt + .opt { border-top: 1px solid var(--border); padding-top: 10px; }
+      .opt div { min-width: 0; }
+      .opt b { display: block; font-weight: 550; font-size: 13px; }
+      .opt small { display: block; color: var(--subtle); font-size: 12px; }
+      .switch { appearance: none; -webkit-appearance: none; width: 34px; height: 20px; border-radius: 999px; background: var(--surface-3); border: 1px solid var(--border-strong); position: relative; cursor: pointer; flex: none; margin: 0; padding: 0; transition: background .15s, border-color .15s; }
+      .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+      .switch:checked { background: var(--accent); border-color: var(--accent); }
+      .switch:checked::after { transform: translateX(14px); background: var(--accent-fg); }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+      .chip { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(52, 211, 153, .35); background: rgba(52, 211, 153, .08); color: var(--fg); font-size: 12px; cursor: pointer; user-select: none; transition: all .15s; }
+      .chip input { position: absolute; opacity: 0; pointer-events: none; width: 0; }
+      .chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .progress { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+      .progress .bar { height: 4px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+      .progress .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+      .sites { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+      .sites li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+      .sites li .nm { flex: 1; }
+      .sites li .st { font-size: 11.5px; color: var(--subtle); }
+      .sites li .st.ok { color: var(--accent); }
+      .sites li .st.warn { color: var(--amber); }
+      .sites li a { font-size: 11.5px; color: var(--accent); text-decoration: none; padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; }
+      .sites li a:hover { border-color: var(--accent); }
+      .chips .grp { flex-basis: 100%; margin-top: 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--subtle); }
+      .chips .grp:first-child { margin-top: 0; }
+      .chip:has(input:not(:checked)) { border-color: var(--border); background: transparent; color: var(--subtle); text-decoration: line-through; }
+      #msg { margin: 0 12px 12px; padding: 9px 11px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); border-left: 2px solid var(--accent); font-size: 12px; color: var(--fg); }
+      #msg:empty { display: none; }
+      .foot { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px 12px; border-top: 1px solid var(--border); }
+      a { color: var(--accent); text-decoration: none; font-weight: 550; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
+      a:hover { text-decoration: underline; }
+      .ver { font-size: 11px; color: var(--subtle); font-family: ui-monospace, "JetBrains Mono", monospace; }
+      .saved { font-size: 11.5px; color: var(--accent); opacity: 0; transition: opacity .2s; }
+      .saved.show { opacity: 1; }
     </style>
   </head>
   <body>
-    <h1>Jobingo</h1>
+    <header>
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#34d399"/><path d="M19 8v11a5 5 0 0 1-10 0" fill="none" stroke="#03140e" stroke-width="3.5" stroke-linecap="round"/></svg>
+      <div class="brand"><b>Jobingo</b><span id="who">Your job hunt, on autopilot</span></div>
+      <button id="toSettings" class="icon-btn" aria-label="Settings" title="Settings" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+      <button id="toHome" class="icon-btn" aria-label="Back" title="Back" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+    </header>
+
     <form id="login" hidden>
-      <label for="server">Server</label>
-      <input id="server" type="url" required />
-      <label for="username">Username</label>
-      <input id="username" autocomplete="username" required />
-      <label for="password">Password</label>
-      <input id="password" type="password" autocomplete="current-password" required />
-      <button type="submit">Sign in</button>
+      <main>
+        <div class="card">
+          <h2>Sign in</h2>
+          <p class="hint">Use your Jobingo account. The extension fills forms and finds jobs from this browser.</p>
+          <label class="f" for="username">Username<input id="username" autocomplete="username" required /></label>
+          <label class="f" for="password">Password<input id="password" type="password" autocomplete="current-password" required /></label>
+          <label class="f" for="server">Server<input id="server" type="url" required /></label>
+          <button type="submit" class="primary">Sign in</button>
+        </div>
+      </main>
     </form>
+
     <section id="main" hidden>
-      <div class="row"><span id="who"></span><button id="logout" class="s" style="width:auto;margin:0">Sign out</button></div>
-      <label for="n">Apply to top matches</label>
-      <div class="row" style="gap:6px">
-        <select id="n" style="width:70px;padding:6px;border-radius:6px;border:1px solid #374151;background:#1f2937;color:inherit;font:inherit"><option>3</option><option selected>5</option><option>10</option><option>20</option></select>
-        <button id="queue" style="margin:0">Open and fill</button>
-      </div>
-      <button id="discover" class="s">Find jobs now</button>
-      <button id="fill">Fill this page</button>
-      <button id="save" class="s">Save this job</button>
+      <main>
+        <div class="card">
+          <h2>This page</h2>
+          <button id="fill" class="primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+            Fill this application
+          </button>
+          <button id="save" class="secondary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+            Save this job
+          </button>
+        </div>
+        <div class="card">
+          <h2>Apply to top matches</h2>
+          <div class="row">
+            <select id="n" aria-label="How many"><option>3</option><option>5</option><option>10</option><option>20</option></select>
+            <button id="queue" class="secondary grow">Open and fill</button>
+          </div>
+          <p class="hint">Opens your best unapplied matches in background tabs. You review and click Submit.</p>
+        </div>
+        <div class="card">
+          <h2>Find jobs</h2>
+          <button id="discover" class="secondary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            Find jobs now
+          </button>
+          <div class="stat"><span id="autoDot" class="dot"></span><span id="last">Not run yet</span></div>
+          <div class="progress" id="prog" hidden><div class="bar"><i id="progBar"></i></div><span id="progText"></span></div>
+        </div>
+        <div class="card" id="unlock">
+          <h2>Unlock more jobs</h2>
+          <p class="hint">These sites show more listings when you're signed in to them in this browser. Jobingo uses your normal browser session to read search results; it never signs in for you.</p>
+          <ul class="sites" id="sites"></ul>
+        </div>
+      </main>
     </section>
+
+    <section id="settingsView" hidden>
+      <main>
+        <div class="card">
+          <div class="row"><h2 class="grow">Finding jobs</h2><span class="saved" id="saved">Saved</span></div>
+          <div class="opt"><div><b>Search in the background</b><small>Runs your saved searches from this browser, so the server stays light.</small></div><input type="checkbox" class="switch" data-k="autoDiscover" aria-label="Search in the background" /></div>
+          <div class="opt"><div><b>Check every</b><small>How often due searches are looked for.</small></div>
+            <select data-k="discoverEvery" aria-label="Check every"><option value="5">5 min</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 hour</option></select>
+          </div>
+          <div class="opt"><div><b>Open protected sites in tabs</b><small>Glassdoor, ZipRecruiter, Wellfound, Jooble… block robots. A minimized window opens their search pages, reads the jobs and closes.</small></div><input type="checkbox" class="switch" data-k="tabScan" aria-label="Open protected sites in tabs" /></div>
+          <div class="opt"><div><b>Search my signed-in LinkedIn</b><small>More results than the public search. LinkedIn may limit accounts that automate; Jobingo only reads a few search pages per run.</small></div><input type="checkbox" class="switch" data-k="linkedinSignedIn" aria-label="Search my signed-in LinkedIn" /></div>
+          <div class="opt" style="display:block"><div><b>Sources this browser may use</b><small>Untick a site to never fetch it from here.</small></div>
+            <div class="chips" id="sources"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Filling forms</h2>
+          <div class="opt"><div><b>Show the Jobingo button</b><small>A small panel on job and application pages.</small></div><input type="checkbox" class="switch" data-k="showWidget" aria-label="Show the Jobingo button" /></div>
+          <div class="opt"><div><b>Auto-fill opened matches</b><small>Tabs from "Open and fill" fill themselves.</small></div><input type="checkbox" class="switch" data-k="autoFillQueue" aria-label="Auto-fill opened matches" /></div>
+          <div class="opt"><div><b>Keep filling multi-step forms</b><small>Workday, Easy Apply: fills each new step.</small></div><input type="checkbox" class="switch" data-k="keepFilling" aria-label="Keep filling multi-step forms" /></div>
+          <div class="opt"><div><b>Ask AI for new questions</b><small>Off: answers come only from your answer bank.</small></div><input type="checkbox" class="switch" data-k="useAi" aria-label="Ask AI for new questions" /></div>
+          <div class="opt"><div><b>Attach my best CV</b><small>Picks the CV that best matches the job.</small></div><input type="checkbox" class="switch" data-k="attachCv" aria-label="Attach my best CV" /></div>
+        </div>
+        <div class="card">
+          <h2>Account</h2>
+          <div class="stat"><span class="dot on"></span><span id="serverText"></span></div>
+          <button id="logout" class="secondary danger">Sign out</button>
+        </div>
+      </main>
+    </section>
+
     <div id="msg" role="status" aria-live="polite"></div>
+    <div class="foot" id="foot" hidden><a id="dash" href="#">Open dashboard ↗</a><span class="ver">v<span id="ver"></span></span></div>
     <script src="popup.js"></script>
   </body>
 </html>

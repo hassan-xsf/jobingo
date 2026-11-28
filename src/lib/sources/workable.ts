@@ -52,6 +52,7 @@ export function mapWorkable(j: WorkableJob, b: Board): RawJob {
 
 export const workableSource: JobSource = {
   id: "workable",
+  region: "ats",
   name: "Workable",
   kind: "free, public job-board API",
   async search(q) {

@@ -505,6 +505,8 @@ async function autoAttemptsToday(userId: number): Promise<number> {
   return r?.n ?? 0;
 }
 
+const firstLine = (err: unknown) => (err instanceof Error ? err.message : String(err)).split(/\r?\n/)[0].slice(0, 200);
+
 export const autoApplyJob: JobDef = {
   id: "auto-apply",
   title: "Auto-apply to top matches (Greenhouse, Lever, Ashby)",
@@ -518,6 +520,7 @@ export const autoApplyJob: JobDef = {
     if (!users.length) return { ...out, message: "No user has auto-apply enabled" };
     // One shared browser, APPLY_CONCURRENCY users at a time, each in its own context; a user's jobs stay sequential.
     let browser: Promise<Browser> | null = null;
+    const notes = new Set<string>();
     try {
       await eachLimit(
         users,
@@ -526,10 +529,21 @@ export const autoApplyJob: JobDef = {
           const room = Math.max(0, s.dailyCap - (await autoAttemptsToday(uid)));
           const ids = await autoApplyCandidates(uid, s.minScore, Math.min(room, limit ?? room));
           for (const jobId of ids) {
-            const r = await autoApply(uid, jobId, { browser: await (browser ??= launchBrowser()) });
+            // A browser that won't launch fails this run's attempts with one clear note, not the whole job mid-flight.
+            const b = await (browser ??= launchBrowser()).catch((err: unknown) => {
+              notes.add(`browser failed to launch: ${firstLine(err)}`);
+              return null;
+            });
+            if (!b) return;
             out.processed++;
-            if (r.status === "failed") out.failed++;
-            else out.succeeded++;
+            try {
+              const r = await autoApply(uid, jobId, { browser: b });
+              if (r.status === "failed") out.failed++;
+              else out.succeeded++;
+            } catch (err) {
+              out.failed++;
+              notes.add(`job ${jobId}: ${firstLine(err)}`);
+            }
           }
         },
         env.APPLY_CONCURRENCY,
@@ -538,6 +552,7 @@ export const autoApplyJob: JobDef = {
       const launched = browser as Promise<Browser> | null; // assigned inside the callbacks; TS can't see that
       if (launched) await (await launched.catch(() => null))?.close().catch(() => {});
     }
-    return { ...out, message: `${out.processed} attempted across ${users.length} user(s)` };
+    const failedLaunch = [...notes].some((n) => n.startsWith("browser"));
+    return { ...out, failed: out.failed + (failedLaunch ? 1 : 0), message: `${out.processed} attempted across ${users.length} user(s)${notes.size ? `; ${[...notes].slice(0, 5).join("; ")}` : ""}` };
   },
 };

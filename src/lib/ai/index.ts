@@ -17,14 +17,25 @@ import { getSetting } from "@/lib/settings";
 
 export type AiTask = "parse_cv" | "rerank_jobs" | "answer_fields" | "write_email" | "write_cover_note" | "label_fields" | "test";
 
+/** Everything but anthropic speaks the OpenAI chat API. Models are defaults; users can override them per key. */
 export const AI_PROVIDERS = {
-  openai: { name: "OpenAI", baseUrl: "https://api.openai.com/v1", fast: "gpt-5-mini", smart: "gpt-5", needsKey: true },
-  anthropic: { name: "Anthropic", baseUrl: "https://api.anthropic.com/v1", fast: "claude-haiku-5-5", smart: "claude-sonnet-5-5", needsKey: true },
-  gemini: { name: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", fast: "gemini-2.5-flash", smart: "gemini-2.5-pro", needsKey: true },
-  openrouter: { name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", fast: "openai/gpt-5-mini", smart: "anthropic/claude-sonnet-5-5", needsKey: true },
-  groq: { name: "Groq", baseUrl: "https://api.groq.com/openai/v1", fast: "openai/gpt-oss-20b", smart: "openai/gpt-oss-120b", needsKey: true },
-  ollama: { name: "Ollama (local)", baseUrl: "http://localhost:11434/v1", fast: "llama3.2", smart: "llama3.2", needsKey: false },
-  custom: { name: "Custom (OpenAI-compatible)", baseUrl: "", fast: "", smart: "", needsKey: false },
+  openai: { name: "OpenAI", baseUrl: "https://api.openai.com/v1", fast: "gpt-5-mini", smart: "gpt-5", needsKey: true, keyUrl: "https://platform.openai.com/api-keys" },
+  anthropic: { name: "Anthropic", baseUrl: "https://api.anthropic.com/v1", fast: "claude-haiku-5-5", smart: "claude-sonnet-5-5", needsKey: true, keyUrl: "https://console.anthropic.com/settings/keys" },
+  gemini: { name: "Google Gemini (free tier)", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", fast: "gemini-2.5-flash", smart: "gemini-2.5-pro", needsKey: true, keyUrl: "https://aistudio.google.com/apikey" },
+  openrouter: { name: "OpenRouter (many models, some free)", baseUrl: "https://openrouter.ai/api/v1", fast: "openai/gpt-5-mini", smart: "anthropic/claude-sonnet-5-5", needsKey: true, keyUrl: "https://openrouter.ai/keys" },
+  groq: { name: "Groq (free tier)", baseUrl: "https://api.groq.com/openai/v1", fast: "openai/gpt-oss-20b", smart: "openai/gpt-oss-120b", needsKey: true, keyUrl: "https://console.groq.com/keys" },
+  cerebras: { name: "Cerebras (free tier)", baseUrl: "https://api.cerebras.ai/v1", fast: "llama3.1-8b", smart: "gpt-oss-120b", needsKey: true, keyUrl: "https://cloud.cerebras.ai/" },
+  mistral: { name: "Mistral (free tier)", baseUrl: "https://api.mistral.ai/v1", fast: "mistral-small-latest", smart: "mistral-large-latest", needsKey: true, keyUrl: "https://console.mistral.ai/api-keys" },
+  deepseek: { name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", fast: "deepseek-chat", smart: "deepseek-chat", needsKey: true, keyUrl: "https://platform.deepseek.com/api_keys" },
+  xai: { name: "xAI Grok", baseUrl: "https://api.x.ai/v1", fast: "grok-3-mini", smart: "grok-4", needsKey: true, keyUrl: "https://console.x.ai/" },
+  together: { name: "Together AI", baseUrl: "https://api.together.xyz/v1", fast: "meta-llama/Llama-3.3-70B-Instruct-Turbo", smart: "deepseek-ai/DeepSeek-V3", needsKey: true, keyUrl: "https://api.together.ai/settings/api-keys" },
+  fireworks: { name: "Fireworks AI", baseUrl: "https://api.fireworks.ai/inference/v1", fast: "accounts/fireworks/models/llama-v3p3-70b-instruct", smart: "accounts/fireworks/models/deepseek-v3", needsKey: true, keyUrl: "https://fireworks.ai/account/api-keys" },
+  nvidia: { name: "NVIDIA NIM (free credits)", baseUrl: "https://integrate.api.nvidia.com/v1", fast: "meta/llama-3.3-70b-instruct", smart: "meta/llama-3.3-70b-instruct", needsKey: true, keyUrl: "https://build.nvidia.com/" },
+  huggingface: { name: "Hugging Face (free tier)", baseUrl: "https://router.huggingface.co/v1", fast: "openai/gpt-oss-20b", smart: "openai/gpt-oss-120b", needsKey: true, keyUrl: "https://huggingface.co/settings/tokens" },
+  cohere: { name: "Cohere", baseUrl: "https://api.cohere.ai/compatibility/v1", fast: "command-r7b-12-2024", smart: "command-a-03-2025", needsKey: true, keyUrl: "https://dashboard.cohere.com/api-keys" },
+  ollama: { name: "Ollama (local)", baseUrl: "http://localhost:11434/v1", fast: "llama3.2", smart: "llama3.2", needsKey: false, keyUrl: "" },
+  lmstudio: { name: "LM Studio (local)", baseUrl: "http://localhost:1234/v1", fast: "local-model", smart: "local-model", needsKey: false, keyUrl: "" },
+  custom: { name: "Custom (OpenAI-compatible)", baseUrl: "", fast: "", smart: "", needsKey: false, keyUrl: "" },
 } as const;
 export type AiProviderId = keyof typeof AI_PROVIDERS;
 
@@ -196,6 +207,11 @@ async function callProvider(
       signal,
     });
   let res = await send();
+  // Some OpenAI-compatible hosts reject response_format; the prompt already asks for JSON and extractJson copes.
+  if (json && res.status === 400 && /response_format|json_object|json mode/i.test(await res.clone().text())) {
+    json = false;
+    res = await send();
+  }
   // Free tiers rate-limit per minute: one short wait and retry beats dropping the whole AI step.
   if (res.status === 429) {
     const wait = Math.min(Number(res.headers.get("retry-after")) || 10, 20);

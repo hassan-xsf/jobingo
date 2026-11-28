@@ -1,15 +1,16 @@
-import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { env } from "@/lib/env";
 import { pickCv } from "@/lib/cv/pick";
-import { cached } from "@/lib/cache";
+import { sharedCached } from "@/lib/shared-cache";
 import { eachLimit, type JobDef } from "@/lib/pipeline/run-job";
 import { aiRerank } from "@/lib/scoring/rerank";
 import { ruleScore } from "@/lib/scoring/rules";
 import { getSetting } from "@/lib/settings";
-import { SOURCES } from "@/lib/sources";
-import { linkUserJobs, upsertJobs } from "@/lib/sources/store";
-import type { RawJob } from "@/lib/sources/types";
+import { getSource, SOURCES } from "@/lib/sources";
+import { findIndexedJobs, linkUserJobs, upsertJobs } from "@/lib/sources/store";
+import type { JobSource, RawJob } from "@/lib/sources/types";
+import { normalKeywords } from "@/lib/sources/util";
 
 /** Per-source result cap per run. */
 const PER_SOURCE_LIMIT = 60;
@@ -49,17 +50,7 @@ export const STALE_MS = 6 * 3_600_000;
  */
 const SERVER_GRACE_MS = 3_600_000;
 
-/** The user's extension called in within 15 minutes (its alarm calls every 5), so Chrome is open and will run searches. */
-export async function extensionActive(userId: number): Promise<boolean> {
-  const [r] = await db
-    .select({ id: schema.apiTokens.id })
-    .from(schema.apiTokens)
-    .where(and(eq(schema.apiTokens.userId, userId), sql`${schema.apiTokens.lastUsedAt} > now() - interval '15 minutes'`))
-    .limit(1);
-  return !!r;
-}
-
-const serverMay = (id: string) => !env.SERVER_SOURCES.length || env.SERVER_SOURCES.includes(id);
+export const serverMay = (s: JobSource) => !s.browserOnly && (!env.SERVER_SOURCES.length || env.SERVER_SOURCES.includes(s.id));
 
 export async function getSearch(userId: number, searchId: number) {
   const [search] = await db
@@ -70,10 +61,27 @@ export async function getSearch(userId: number, searchId: number) {
   return search;
 }
 
-/** Run one saved search end to end on the server. One failing source never kills the run. */
-export async function runSearch(userId: number, searchId: number): Promise<SearchRunResult> {
+/** Sources only the server can run; extension users get these from the server after their browser run. */
+export const SERVER_ONLY_IDS = SOURCES.filter((s) => s.serverOnly).map((s) => s.id);
+
+const SEARCH_CACHE_MS = 30 * 60_000;
+
+/** Same query, same key: keyword order, case and spacing don't matter. */
+export const searchKey = (source: string, q: { keywords: string; location: string; remoteOnly: boolean; jobType: string; maxAgeDays: number }) =>
+  `search:${source}:${JSON.stringify([normalKeywords(q.keywords), q.location.trim().toLowerCase().replace(/\s+/g, " "), q.remoteOnly, q.jobType, q.maxAgeDays])}`;
+
+/** Cached jobs come back from JSON: dates as strings. */
+const revive = (r: RawJob): RawJob => ({ ...r, postedAt: r.postedAt ? new Date(r.postedAt) : null });
+
+/**
+ * Run one saved search end to end on the server. One failing source never kills the run.
+ * `serverOnly`: just the sources browsers can't run (the extension already ran the rest); its summary is appended.
+ */
+export async function runSearch(userId: number, searchId: number, opts: { serverOnly?: boolean } = {}): Promise<SearchRunResult> {
   const search = await getSearch(userId, searchId);
-  const sources = (search.sources.length ? SOURCES.filter((s) => search.sources.includes(s.id)) : SOURCES).filter((s) => serverMay(s.id));
+  const sources = (search.sources.length ? SOURCES.filter((s) => search.sources.includes(s.id)) : SOURCES)
+    .filter(serverMay)
+    .filter((s) => !opts.serverOnly || s.serverOnly);
   const q = {
     keywords: search.keywords,
     location: search.location,
@@ -89,17 +97,18 @@ export async function runSearch(userId: number, searchId: number): Promise<Searc
   await mapLimit(sources, 3, async (s) => {
     try {
       // Deadline leaves room for in-flight 20s fetches, so board sources return partial results instead of timing out.
-      // Users with the same query share one fetch per source (results are public; the user's own scoring comes after).
-      const key = `search:${s.id}:${JSON.stringify([q.keywords.trim().toLowerCase(), q.location.trim().toLowerCase(), q.remoteOnly, q.jobType, q.maxAgeDays])}`;
-      const jobs = await cached(key, () => withTimeout(s.search({ ...q, deadline: Date.now() + SOURCE_TIMEOUT_MS - 25_000 }), SOURCE_TIMEOUT_MS));
+      // Users with the same query share one fetch per source (results are public; the user's own scoring comes after),
+      // across the web app, the worker and restarts (Postgres).
+      const jobs = (await sharedCached(searchKey(s.id, q), () => withTimeout(s.search({ ...q, deadline: Date.now() + SOURCE_TIMEOUT_MS - 25_000 }), SOURCE_TIMEOUT_MS), SEARCH_CACHE_MS)).map(revive);
       raw.push(...jobs.slice(0, PER_SOURCE_LIMIT * 2));
       bySource[s.id] = jobs.length;
     } catch (err) {
       failed[s.id] = (err instanceof Error ? err.message : String(err)).slice(0, 160);
     }
   });
-  if (!sources.length) failed.server = "this server runs none of this search's sources; the Jobingo extension does";
-  return ingestSearch(userId, search, raw, bySource, failed);
+  if (!sources.length && !opts.serverOnly) failed.server = "this server runs none of this search's sources; the Jobingo extension does";
+  await db.update(schema.searches).set({ serverRunAt: new Date() }).where(eq(schema.searches.id, search.id));
+  return ingestSearch(userId, search, raw, bySource, failed, { partial: opts.serverOnly });
 }
 
 /**
@@ -112,13 +121,15 @@ export async function ingestSearch(
   raw: RawJob[],
   bySource: Record<string, number>,
   failed: Record<string, string>,
-  opts: { trusted?: boolean } = {},
+  opts: { trusted?: boolean; partial?: boolean; indexOnly?: boolean } = {},
 ): Promise<SearchRunResult> {
   // Age filter here too, sources may ignore maxAgeDays.
   const cutoff = Date.now() - search.maxAgeDays * 86_400_000;
   const fresh = raw.filter((r) => !r.postedAt || r.postedAt.getTime() >= cutoff);
   const upserted = await upsertJobs(fresh, opts.trusted === false ? { untrustedFrom: userId } : {});
-  const newLinks = await linkUserJobs(userId, search.id, upserted.map((u) => u.id));
+  // Plus what Jobingo already holds from every board and every user's past runs (the partial run already got these).
+  const indexed = opts.partial ? [] : await findIndexedJobs(userId, search, search.sources);
+  const newLinks = await linkUserJobs(userId, search.id, [...new Set([...upserted.map((u) => u.id), ...indexed])]);
 
   const aiScored = newLinks.length ? await scoreNewJobs(userId, search, newLinks) : 0;
 
@@ -131,14 +142,24 @@ export async function ingestSearch(
     .sort((a, b) => b[1] - a[1])
     .map(([k, v]) => `${k} ${v}`);
   const fails = Object.entries(failed).map(([k, v]) => `${k} failed: ${v}`);
-  const summary = `${newLinks.length} new of ${fresh.length} found${parts.length ? ` (${parts.join(", ")})` : ""}${aiScored ? `; AI scored ${aiScored}` : ""}${fails.length ? `; ${fails.join("; ")}` : ""}`.slice(0, 1000);
+  // Board finds and index hits overlap (this run's finds are in the index too), so count the union once.
+  const matched = new Set([...upserted.map((u) => u.id), ...indexed]).size;
+  const summary = `${matched} matching jobs, ${newLinks.length} new${parts.length ? ` (${parts.join(", ")})` : ""}${aiScored ? `; AI scored ${aiScored}` : ""}${fails.length ? `; ${fails.join("; ")}` : ""}`.slice(0, 1000);
 
-  await db.update(schema.searches).set({ lastRunAt: new Date(), lastResult: summary }).where(eq(schema.searches.id, search.id));
+  if (opts.indexOnly) {
+    // New search: show what the index has now; leave lastRunAt empty so the boards still run right away.
+    await db.update(schema.searches).set({ lastResult: `${summary} from Jobingo's index. Boards not searched yet`.slice(0, 1000) }).where(eq(schema.searches.id, search.id));
+  } else if (opts.partial) {
+    // Server-only sources after an extension run: add to the browser run's summary, leave lastRunAt alone.
+    const [cur] = await db.select({ r: schema.searches.lastResult }).from(schema.searches).where(eq(schema.searches.id, search.id));
+    const base = (cur?.r ?? "").replace(/ \| server: .*$/, "");
+    await db.update(schema.searches).set({ lastResult: `${base} | server: ${summary}`.slice(0, 1000) }).where(eq(schema.searches.id, search.id));
+  } else await db.update(schema.searches).set({ lastRunAt: new Date(), lastResult: summary }).where(eq(schema.searches.id, search.id));
   return { found: fresh.length, newJobs: newLinks.length, bySource, failed, aiScored, summary };
 }
 
 /** Rule-score every new job (free), AI-rerank only the best few, pick a CV for the ones worth applying to. */
-async function scoreNewJobs(userId: number, search: typeof schema.searches.$inferSelect, jobIds: number[]): Promise<number> {
+export async function scoreNewJobs(userId: number, search: typeof schema.searches.$inferSelect, jobIds: number[]): Promise<number> {
   const [profile] = await db.select().from(schema.profiles).where(eq(schema.profiles.userId, userId));
   const cvRows = await db.select({ keywords: schema.cvs.keywords, targetRoles: schema.cvs.targetRoles }).from(schema.cvs).where(eq(schema.cvs.userId, userId));
   const cvKeywords = [...new Set(cvRows.flatMap((c) => c.keywords))];
@@ -197,13 +218,31 @@ export const discoverJob: JobDef = {
       )
       .orderBy(schema.searches.lastRunAt)
       .limit(limit ?? 200);
+    // Searches an extension ran recently whose server-only sources (ATS web search) haven't run since.
+    const serverOnly = SERVER_ONLY_IDS.filter((id) => serverMay(getSource(id)!));
+    const extRan = serverOnly.length
+      ? await db
+          .select({ id: schema.searches.id, userId: schema.searches.userId, name: schema.searches.name })
+          .from(schema.searches)
+          .where(
+            and(
+              eq(schema.searches.active, true),
+              gte(schema.searches.lastRunAt, staleBefore),
+              or(isNull(schema.searches.serverRunAt), lt(schema.searches.serverRunAt, new Date(Date.now() - STALE_MS))),
+              sql`(cardinality(${schema.searches.sources}) = 0 or ${schema.searches.sources} && array[${sql.join(serverOnly.map((id) => sql`${id}`), sql`, `)}]::text[])`,
+              userId ? eq(schema.searches.userId, userId) : undefined,
+            ),
+          )
+          .orderBy(schema.searches.serverRunAt)
+          .limit(limit ?? 200)
+      : [];
     let succeeded = 0;
     let failed = 0;
     let newJobs = 0;
     const notes: string[] = [];
-    await eachLimit(due, async (s) => {
+    await eachLimit([...due, ...extRan.map((s) => ({ ...s, serverOnly: true }))], async (s) => {
       try {
-        const r = await runSearch(s.userId, s.id);
+        const r = await runSearch(s.userId, s.id, { serverOnly: "serverOnly" in s });
         succeeded++;
         newJobs += r.newJobs;
       } catch (err) {
@@ -211,6 +250,11 @@ export const discoverJob: JobDef = {
         notes.push(`${s.name}: ${err instanceof Error ? err.message : String(err)}`);
       }
     });
-    return { processed: due.length, succeeded, failed, message: `${newJobs} new jobs${notes.length ? `; ${notes.join("; ")}` : ""}` };
+    return { processed: due.length + extRan.length, succeeded, failed, message: `${newJobs} new jobs${notes.length ? `; ${notes.join("; ")}` : ""}` };
   },
 };
+
+/** A just-saved search: link the matching jobs Jobingo already has, instantly, before any board runs. */
+export async function seedFromIndex(userId: number, searchId: number): Promise<SearchRunResult> {
+  return ingestSearch(userId, await getSearch(userId, searchId), [], {}, {}, { indexOnly: true });
+}

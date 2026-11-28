@@ -42,6 +42,7 @@ export function mapRemoteOk(feed: RemoteOkJob[]): RawJob[] {
 
 export const remoteokSource: JobSource = {
   id: "remoteok",
+  region: "remote",
   name: "Remote OK",
   kind: "free public API, remote only",
   async search(q) {

@@ -8,6 +8,7 @@ import { requireUserId } from "@/lib/current-user";
 import { findContactsByInput, findContactsForJob } from "@/lib/contacts";
 import { siteDomain, upsertCompany } from "@/lib/contacts/domain";
 import { hostOf } from "@/lib/contacts/html";
+import { coldEmailOff } from "./cold-email";
 import { fail, ok, toFailure, zodMessage, type ActionResult } from "./result";
 
 const findSchema = z.object({
@@ -17,6 +18,8 @@ const findSchema = z.object({
 
 /** "Find contacts" form: company name or domain, optional role to target the hiring manager. */
 export async function findContactsAction(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const userId = await requireUserId();
     const p = findSchema.safeParse({ input: fd.get("input"), role: fd.get("role") ?? "" });
@@ -31,6 +34,8 @@ export async function findContactsAction(_prev: ActionResult | null, fd: FormDat
 
 /** For the jobs page: form with a hidden jobId. */
 export async function findContactsForJobAction(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const userId = await requireUserId();
     const jobId = z.coerce.number().int().positive().safeParse(fd.get("jobId"));
@@ -53,6 +58,8 @@ const contactSchema = z.object({
 });
 
 export async function saveContactAction(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const userId = await requireUserId();
     const p = contactSchema.safeParse({
@@ -99,6 +106,8 @@ export async function saveContactAction(_prev: ActionResult | null, fd: FormData
 }
 
 export async function deleteContactAction(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const userId = await requireUserId();
     const id = z.coerce.number().int().positive().safeParse(fd.get("id"));

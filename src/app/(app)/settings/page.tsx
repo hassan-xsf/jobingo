@@ -21,7 +21,12 @@ export default async function SettingsPage() {
         title="Settings"
         description={
           <>
-            Mailbox and cold email settings are on <Link href="/outreach" className="text-fg underline-offset-2 hover:underline">Cold email</Link>. AI providers are on{" "}
+            {env.COLD_EMAIL ? (
+              <>
+                Mailbox and cold email settings are on <Link href="/outreach" className="text-fg underline-offset-2 hover:underline">Cold email</Link>.{" "}
+              </>
+            ) : null}
+            AI providers are on{" "}
             <Link href="/keys" className="text-fg underline-offset-2 hover:underline">AI keys</Link>.
           </>
         }
@@ -43,9 +48,13 @@ export default async function SettingsPage() {
               <Field label="Writing tone">
                 <Input name="tone" defaultValue={ai.tone} maxLength={200} />
               </Field>
-              <label className="flex items-center gap-2 text-xs text-muted">
-                <Checkbox name="useAiForEmails" defaultChecked={ai.useAiForEmails} /> AI drafts cold emails (else template)
-              </label>
+              {env.COLD_EMAIL ? (
+                <label className="flex items-center gap-2 text-xs text-muted">
+                  <Checkbox name="useAiForEmails" defaultChecked={ai.useAiForEmails} /> AI drafts cold emails (else template)
+                </label>
+              ) : ai.useAiForEmails ? (
+                <input type="hidden" name="useAiForEmails" value="on" /> // keeps the saved choice while cold email is off
+              ) : null}
               <label className="flex items-center gap-2 text-xs text-muted">
                 <Checkbox name="useAiForUnknownFields" defaultChecked={ai.useAiForUnknownFields} /> AI answers form questions not in the answer bank
               </label>

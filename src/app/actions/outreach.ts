@@ -10,6 +10,7 @@ import { draftEmailForContact, draftEmailForJob } from "@/lib/email/compose";
 import { sendTestEmail } from "@/lib/email/send";
 import { validateDraft } from "@/lib/email/templates";
 import { setSetting } from "@/lib/settings";
+import { coldEmailOff } from "./cold-email";
 import { fail, ok, toFailure, zodMessage, type ActionResult } from "./result";
 
 const done = (msg: string) => {
@@ -20,6 +21,8 @@ const idOf = (fd: FormData) => z.coerce.number().int().positive().parse(fd.get("
 
 /** Draft card: intent=save | approve. */
 export async function saveDraft(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const userId = await requireUserId();
     const p = z
@@ -49,6 +52,8 @@ export async function saveDraft(_: ActionResult | null, fd: FormData): Promise<A
 }
 
 export async function approveAll(_prev?: ActionResult | null, _fd?: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const userId = await requireUserId();
     const drafts = await db.select().from(schema.emails).where(and(eq(schema.emails.userId, userId), eq(schema.emails.status, "draft")));
@@ -62,6 +67,8 @@ export async function approveAll(_prev?: ActionResult | null, _fd?: FormData): P
 }
 
 export async function deleteDraft(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const userId = await requireUserId();
     await db.delete(schema.emails).where(and(eq(schema.emails.id, idOf(fd)), eq(schema.emails.userId, userId), eq(schema.emails.status, "draft")));
@@ -72,6 +79,8 @@ export async function deleteDraft(_: ActionResult | null, fd: FormData): Promise
 }
 
 export async function cancelQueued(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const userId = await requireUserId();
     await db
@@ -86,6 +95,8 @@ export async function cancelQueued(_: ActionResult | null, fd: FormData): Promis
 
 /** ?contact=<id>[&job=<id>] button. */
 export async function createDraft(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const userId = await requireUserId();
     const contactId = z.coerce.number().int().positive().parse(fd.get("contactId"));
@@ -127,6 +138,8 @@ const MailboxForm = z.object({
 });
 
 export async function saveMailbox(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const userId = await requireUserId();
     const p = MailboxForm.safeParse(Object.fromEntries(fd));
@@ -146,12 +159,16 @@ export async function saveMailbox(_: ActionResult | null, fd: FormData): Promise
 }
 
 export async function sendTest(_prev?: ActionResult | null, _fd?: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   const userId = await requireUserId();
   const r = await sendTestEmail(userId);
   return r.ok ? ok("Test email sent to your own address. Check your inbox.") : fail(`Test failed: ${r.error}`);
 }
 
 export async function addSuppression(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const userId = await requireUserId();
     const value = z
@@ -178,6 +195,8 @@ export async function addSuppression(_: ActionResult | null, fd: FormData): Prom
 }
 
 export async function removeSuppression(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const off = coldEmailOff();
+  if (off) return off;
   try {
     const userId = await requireUserId();
     await db.delete(schema.suppressions).where(and(eq(schema.suppressions.userId, userId), eq(schema.suppressions.value, String(fd.get("value") ?? ""))));

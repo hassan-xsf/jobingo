@@ -3,7 +3,9 @@
  * Messages: {type:"api", path, method?, body?} → {ok, status, data} ; {type:"cv", id} → {ok, base64, filename, mime}
  */
 
-import { runDiscovery } from "./discover";
+import { isTabBoard } from "@/lib/sources/tab-boards";
+import { BROWSER_SOURCES, runDiscovery } from "./discovery";
+import { getSettings } from "./settings";
 
 const DEFAULT_SERVER = "http://localhost:3100";
 
@@ -50,14 +52,20 @@ async function openQueue(n: number) {
   // Skip ones opened in the last week, so closing a tab without submitting doesn't reopen it every click.
   const next = (r.data as { jobId: number; url: string }[]).filter((j) => !opened[j.jobId]).slice(0, n);
   const { fillTabs = {} } = (await chrome.storage.session.get("fillTabs")) as { fillTabs?: Record<string, number> };
+  const { autoFillQueue } = await getSettings();
   for (const j of next) {
     const tab = await chrome.tabs.create({ url: j.url, active: false });
-    fillTabs[tab.id] = j.jobId;
+    if (autoFillQueue) fillTabs[tab.id] = j.jobId;
     opened[j.jobId] = Date.now();
   }
   await chrome.storage.session.set({ fillTabs });
   await chrome.storage.local.set({ opened });
-  return { ok: true, text: next.length ? `Opened ${next.length} application(s). Each tab fills itself; review and click Submit.` : "No new matches above your minimum score." };
+  return {
+    ok: true,
+    text: next.length
+      ? `Opened ${next.length} application(s). ${autoFillQueue ? "Each tab fills itself; review and click Submit." : "Click Fill in each tab, review, then Submit."}`
+      : "No new matches above your minimum score.",
+  };
 }
 
 async function fillTab(tabId: number) {
@@ -79,7 +87,7 @@ chrome.tabs.onUpdated.addListener(async (tabId: number, info: { status?: string 
   setTimeout(() => void fillTab(tabId), 1500); // SPA forms (Ashby, Lever) render after load
 });
 
-chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method?: string; body?: unknown; id?: number; n?: number }, _sender: unknown, reply: (r: unknown) => void) => {
+chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method?: string; body?: unknown; id?: number; n?: number; searchId?: number }, _sender: unknown, reply: (r: unknown) => void) => {
   const p =
     msg.type === "api"
       ? api(msg.path!, msg.method, msg.body)
@@ -88,17 +96,26 @@ chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method
         : msg.type === "queue"
           ? openQueue(Math.min(Math.max(msg.n ?? 5, 1), 20))
           : msg.type === "discover"
-            ? runDiscovery(api, true).then((text) => ({ ok: true, text }))
-            : Promise.resolve({ ok: false, status: 400, data: { error: "unknown message" } });
+            ? runDiscovery(api, true, msg.searchId).then((text) => ({ ok: true, text }))
+            : msg.type === "sources"
+              ? Promise.resolve(BROWSER_SOURCES.map((s) => ({ id: s.id, name: s.name, region: s.region, tab: isTabBoard(s), signIn: isTabBoard(s) ? s.tab.signIn : undefined, loginHelps: isTabBoard(s) && !!s.tab.loginHelps })))
+              : Promise.resolve({ ok: false, status: 400, data: { error: "unknown message" } });
   p.then(reply, (err: unknown) => reply({ ok: false, status: 0, data: { error: `Can't reach Jobingo server: ${err instanceof Error ? err.message : String(err)}` } }));
   return true; // async reply
 });
 
-// ── discovery: every 5 minutes, run due searches from this browser (user's IP + cookies) and post the jobs back ──
-chrome.alarms.get("discover", (a: unknown) => {
-  if (!a) chrome.alarms.create("discover", { delayInMinutes: 1, periodInMinutes: 5 });
+// ── discovery: every N minutes (settings), run due searches from this browser (user's IP + cookies) and post the jobs back ──
+async function scheduleDiscovery() {
+  const s = await getSettings();
+  const a = (await chrome.alarms.get("discover")) as { periodInMinutes?: number } | undefined;
+  if (!s.autoDiscover) return void (a && (await chrome.alarms.clear("discover")));
+  if (!a || a.periodInMinutes !== s.discoverEvery) chrome.alarms.create("discover", { delayInMinutes: 1, periodInMinutes: s.discoverEvery });
+}
+void scheduleDiscovery();
+chrome.storage.onChanged.addListener((changes: Record<string, unknown>, area: string) => {
+  if (area === "local" && "settings" in changes) void scheduleDiscovery();
 });
 chrome.alarms.onAlarm.addListener(async (a: { name: string }) => {
-  if (a.name !== "discover" || !(await config()).token) return;
+  if (a.name !== "discover" || !(await config()).token || !(await getSettings()).autoDiscover) return;
   await runDiscovery(api).catch((err: unknown) => console.warn("[jobingo] discovery failed", err));
 });

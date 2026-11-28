@@ -59,7 +59,7 @@ export function JobNotes({ jobId, notes }: { jobId: number; notes: string }) {
 }
 
 /** Contacts → email → auto-apply. `only="email"` renders just the draft button (per-contact rows). */
-export function JobActions({ jobId, only, contactId, label }: { jobId: number; only?: "email"; contactId?: number; label?: string }) {
+export function JobActions({ jobId, only, contactId, label, coldEmail = true }: { jobId: number; only?: "email"; contactId?: number; label?: string; coldEmail?: boolean }) {
   const email = (
     <ActionForm action={draftEmailAction} className="space-y-1">
       <input type="hidden" name="jobId" value={jobId} />
@@ -72,14 +72,18 @@ export function JobActions({ jobId, only, contactId, label }: { jobId: number; o
   if (only === "email") return email;
   return (
     <>
-      <ActionForm action={findContactsAction} className="space-y-1">
-        <input type="hidden" name="jobId" value={jobId} />
-        <SubmitButton size="xs" variant="secondary" pendingLabel="Searching…">
-          Find contacts
-        </SubmitButton>
-        <p className="text-2xs text-subtle">Recruiters and managers from public search and the company site.</p>
-      </ActionForm>
-      {email}
+      {coldEmail ? (
+        <>
+          <ActionForm action={findContactsAction} className="space-y-1">
+            <input type="hidden" name="jobId" value={jobId} />
+            <SubmitButton size="xs" variant="secondary" pendingLabel="Searching…">
+              Find contacts
+            </SubmitButton>
+            <p className="text-2xs text-subtle">Recruiters and managers from public search and the company site.</p>
+          </ActionForm>
+          {email}
+        </>
+      ) : null}
       <ActionForm action={autoApplyAction} confirm="Fill and submit this application with your profile and picked CV? With DRY_RUN on it only fills and screenshots." className="space-y-1">
         <input type="hidden" name="jobId" value={jobId} />
         <SubmitButton size="xs" variant="primary" pendingLabel="Applying… (browser running)">

@@ -10,6 +10,9 @@ import { mapRemoteOk, remoteokSource } from "./remoteok";
 import { mapArbeitnow, arbeitnowSource } from "./arbeitnow";
 import { hnSource, parseHnComments } from "./hn";
 import { mapSimplify, simplifySource } from "./simplify";
+import { baytCountry, baytSearchUrl, baytSource, parseBaytHtml } from "./bayt";
+import { himalayasSource, jobicySource, mapHimalayas, mapJobicy, mapWorkingNomads, parseWwrRss, weworkremotelySource, workingnomadsSource } from "./remote-feeds";
+import { indeedHost } from "./indeed-parse";
 import type { JobSource, RawJob, SourceQuery } from "./types";
 
 const dir = join(import.meta.dirname, "fixtures");
@@ -61,6 +64,11 @@ assert.equal(ind[0].jobType, "internship");
 assert.equal(ind[1].remote, true);
 assert.ok(ind[0].salary && ind[0].description && !/<li/.test(ind[0].description));
 assert.deepEqual(parseIndeedSearchHtml("<html>Security Check</html>"), []);
+// Fully remote card that still lists a city: remoteWorkModel is the real flag.
+const cityRemote = { jobkey: "k1", displayTitle: "Backend Engineer", company: "Acme", formattedLocation: "Seattle, WA", remoteLocation: false, remoteWorkModel: { type: "REMOTE_ALWAYS" } };
+const cardsHtml = (r: unknown[]) => `window.mosaic.providerData["mosaic-provider-jobcards"]=${JSON.stringify({ metaData: { mosaicProviderJobCardsModel: { results: r } } })};\n`;
+assert.equal(parseIndeedSearchHtml(cardsHtml([cityRemote]))[0].remote, true);
+assert.equal(parseIndeedSearchHtml(cardsHtml([{ ...cityRemote, remoteWorkModel: { type: "REMOTE_HYBRID" } }]))[0].remote, false);
 const ij = parseIndeedJobHtml(text("indeed-viewjob.html"));
 assert.equal(ij.title, "Backend Engineer Intern");
 assert.equal(ij.company, "Acme Robotics");
@@ -110,18 +118,54 @@ valid(sim, "simplify");
 assert.equal(sim.length, 3, "inactive listing dropped");
 assert.ok(sim.some((j) => j.remote && j.ats === "greenhouse"));
 
+// Bayt (Pakistan & Gulf)
+const bay = parseBaytHtml(text("bayt.html"));
+valid(bay, "bayt");
+assert.equal(bay.length, 5);
+assert.equal(bay[0].company, "Microsoft");
+assert.match(bay[0].location ?? "", /Pakistan/);
+assert.ok(bay[0].url.startsWith("https://www.bayt.com/en/pakistan/jobs/"));
+assert.ok(bay[0].postedAt && bay[0].postedAt.getFullYear() >= 2026);
+assert.equal(baytCountry("Lahore"), "pakistan");
+assert.equal(baytCountry("Dubai, UAE"), "uae");
+assert.equal(baytCountry(""), "pakistan");
+assert.equal(baytSearchUrl("React Native, x", "Riyadh", 2), "https://www.bayt.com/en/saudi-arabia/jobs/react-native-x-jobs/?page=2");
+
+// Indeed country sites
+assert.equal(indeedHost("Karachi, Pakistan"), "pk.indeed.com");
+assert.equal(indeedHost("Remote"), "www.indeed.com");
+assert.equal(new URL(indeedSearchUrl({ ...q, location: "Islamabad" })).host, "pk.indeed.com");
+assert.ok(parseIndeedSearchHtml(text("indeed-search.html"), "pk.indeed.com")[0].url.startsWith("https://pk.indeed.com/viewjob?jk="));
+
+// Remote feeds
+for (const [jobs, id] of [
+  [mapHimalayas(json("himalayas.json").jobs), "himalayas"],
+  [mapJobicy(json("jobicy.json").jobs), "jobicy"],
+  [parseWwrRss(text("weworkremotely.rss")), "weworkremotely"],
+  [mapWorkingNomads(json("workingnomads.json")), "workingnomads"],
+] as const) {
+  valid([...jobs], id);
+  assert.ok(jobs.every((j) => j.remote && j.postedAt), `${id}: remote + dated`);
+}
+const wwr = parseWwrRss(text("weworkremotely.rss"));
+assert.ok(!wwr[0].title.includes(":") || wwr[0].company.length > 0, "company split off the title");
+assert.ok(!wwr.some((j) => /&lt;|&amp;/.test(j.description ?? "")), "entities decoded");
+
 console.log("boards.check: fixtures OK");
 
 if (process.argv.includes("--live")) {
-  const live: [JobSource, Partial<SourceQuery>][] = [
-    [linkedinSource, { keywords: "software engineer intern", location: "United States", jobType: "internship" }],
-    [indeedSource, { keywords: "software engineer intern", location: "Remote", jobType: "internship" }],
-    [remotiveSource, { keywords: "react" }],
-    [remoteokSource, { keywords: "engineer" }],
-    [arbeitnowSource, { keywords: "developer" }],
-    [hnSource, { keywords: "engineer", remoteOnly: true }],
-    [simplifySource, { keywords: "software engineer intern", jobType: "internship" }],
-  ];
+  // Every catalog source with a default query; overrides where a board needs a specific one.
+  const { catalog } = await import("./catalog");
+  const over: Record<string, Partial<SourceQuery>> = {
+    linkedin: { keywords: "software engineer intern", location: "United States", jobType: "internship" },
+    indeed: { keywords: "software engineer", location: "Lahore, Pakistan" },
+    simplify: { keywords: "software engineer intern", jobType: "internship" },
+    bayt: { keywords: "software engineer", location: "Lahore" },
+    rozee: { keywords: "software engineer, developer" },
+    talent: { keywords: "software engineer", location: "Pakistan" },
+    hn: { keywords: "engineer", remoteOnly: true },
+  };
+  const live: [JobSource, Partial<SourceQuery>][] = catalog(indeedSource).map((s) => [s, over[s.id] ?? { keywords: "" }]);
   for (const [src, over] of live) {
     const t = Date.now();
     try {

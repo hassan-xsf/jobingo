@@ -67,3 +67,30 @@ export class HttpError extends Error {
     super(message);
   }
 }
+
+/**
+ * JSON body, at most `max` bytes counted as they stream in (content-length can lie or be missing with chunked uploads).
+ * Too big → 413; not JSON → null (the caller's schema reports it).
+ */
+export async function readJson(req: Request, max = 1_000_000): Promise<unknown> {
+  if (Number(req.headers.get("content-length") ?? 0) > max) throw new HttpError(413, "upload too large");
+  const reader = req.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      throw new HttpError(413, "upload too large");
+    }
+    chunks.push(value);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    return null;
+  }
+}

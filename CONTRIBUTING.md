@@ -30,6 +30,7 @@ A source turns a query into raw jobs. The discover pipeline normalizes, dedupes 
      id: "example",
      name: "Example Jobs",
      kind: "free, public API",
+     region: "global", // pk | global | remote | tech | ats: groups it in the UI
      async search(q) {
        // q: { keywords, location, remoteOnly, jobType, maxAgeDays, limit, userId }
        const res = await fetch(`https://example.com/api/jobs?q=${encodeURIComponent(q.keywords)}`, {
@@ -48,8 +49,10 @@ A source turns a query into raw jobs. The discover pipeline normalizes, dedupes 
    };
    ```
 
-2. Add it to `SOURCES` in `src/lib/sources/index.ts`.
-3. Add `<name>.check.ts` that parses a saved fixture.
+   An RSS or Atom board is shorter: use `feedSource({ id, name, region, urls, map })` from `src/lib/sources/feeds.ts`, where `map` pulls the title and company out of one item.
+
+2. Add it to `catalog()` in `src/lib/sources/catalog.ts`. The server, the extension, the Searches page and the extension's source picker all read that one list. Keep the file browser-safe (no Node, `env` or DB imports), because the extension bundles it.
+3. Add a fixture check (see `more-boards.check.ts`). `npx tsx src/lib/sources/boards.check.ts --live` then runs one real query against every source in the catalog.
 
 Rules for sources:
 - Prefer official or public APIs over scraping HTML.

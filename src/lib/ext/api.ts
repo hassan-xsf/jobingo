@@ -57,6 +57,8 @@ export const answerInput = z.object({
     .array(z.object({ question: z.string().trim().min(1).max(1000), type: z.string().max(40).default("text"), options: z.array(z.string().max(300)).max(200).optional() }))
     .max(60),
   job: z.object({ title: z.string().max(300).default(""), company: z.string().max(200).default(""), description: z.string().max(20_000).default("") }).optional(),
+  /** Extension setting "Ask AI for new questions" off: answer bank only. */
+  noAi: z.boolean().optional(),
 });
 
 const aiAnswers = z.object({ answers: z.array(z.object({ i: z.number().int(), answer: z.string() })) });
@@ -76,7 +78,7 @@ export async function answerQuestions(userId: number, input: z.infer<typeof answ
     if (value) out[q.question] = value;
     else todo.push(q);
   }
-  if (!todo.length || !(await getSetting(userId, "ai")).useAiForUnknownFields) return out;
+  if (!todo.length || input.noAi || !(await getSetting(userId, "ai")).useAiForUnknownFields) return out;
 
   const { facts, profile } = await getBundle(userId);
   const [cv] = await db.select({ text: schema.cvs.text }).from(schema.cvs).where(eq(schema.cvs.userId, userId)).orderBy(desc(schema.cvs.isDefault)).limit(1);
@@ -142,10 +144,18 @@ export const urlKey = (u: string) => u.split(/[?#]/)[0].replace(/\/(apply|applic
 
 export async function recordApplication(userId: number, input: z.infer<typeof applicationInput>) {
   const key = urlKey(input.url);
+  // Only jobs this user can see: shared ones, or their own private (#u) copy. Never another user's private row.
+  // The user's linked job wins over an unlinked shared one with the same URL.
   const [job] = await db
     .select({ id: schema.jobs.id })
     .from(schema.jobs)
-    .where(or(sql`lower(rtrim(split_part(${schema.jobs.url}, '?', 1), '/')) = ${key}`, sql`lower(regexp_replace(rtrim(split_part(${schema.jobs.applyUrl}, '?', 1), '/'), '/(apply|application)$', '', 'i')) = ${key}`))
+    .where(
+      and(
+        or(sql`lower(rtrim(split_part(${schema.jobs.url}, '?', 1), '/')) = ${key}`, sql`lower(regexp_replace(rtrim(split_part(${schema.jobs.applyUrl}, '?', 1), '/'), '/(apply|application)$', '', 'i')) = ${key}`),
+        or(sql`position('#u' in ${schema.jobs.fingerprint}) = 0`, sql`${schema.jobs.fingerprint} like ${`%#u${userId}`}`),
+      ),
+    )
+    .orderBy(sql`exists (select 1 from ${schema.userJobs} uj where uj."userId" = ${userId} and uj."jobId" = ${schema.jobs.id}) desc`, schema.jobs.id)
     .limit(1);
   let cvId = input.cvId ?? null;
   if (cvId && !(await getCvFile(userId, cvId))) cvId = null;
@@ -226,7 +236,7 @@ export const discoverInput = z.object({
   // One malformed scrape is dropped, not allowed to 400 the whole run.
   jobs: z
     .array(z.unknown())
-    .max(1500)
+    .max(5000)
     .transform((a) => a.flatMap((j) => { const r = rawJobInput.safeParse(j); return r.success ? [r.data] : []; })),
   bySource: z.record(z.string().max(40), z.number().int().min(0)).default({}),
   failed: z.record(z.string().max(40), z.string().max(300)).default({}),

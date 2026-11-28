@@ -114,6 +114,7 @@ async function get(url: string): Promise<string | null> {
 
 export const linkedinSource: JobSource = {
   id: "linkedin",
+  region: "global",
   name: "LinkedIn",
   kind: "logged-out guest jobs pages",
   async search(q) {

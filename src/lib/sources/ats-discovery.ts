@@ -112,8 +112,10 @@ async function fetchPosting(r: AtsRef): Promise<RawJob | null> {
  */
 export const atsSearchSource: JobSource = {
   id: "ats-search",
+  region: "ats",
   name: "ATS web search",
   kind: "free SearXNG, any company on Greenhouse/Lever/Ashby",
+  serverOnly: true,
   async search(q) {
     const groups = q.keywords.split(",").map((g) => g.trim()).filter(Boolean).slice(0, 2);
     const where = q.remoteOnly ? "remote" : q.location.trim();

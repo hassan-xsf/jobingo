@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ExternalLink } from "lucide-react";
 import { db, schema } from "@/db";
 import { requireUserId } from "@/lib/current-user";
+import { env } from "@/lib/env";
 import { ruleScore } from "@/lib/scoring/rules";
 import { buttonClass } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, DefRow } from "@/components/ui/card";
@@ -89,51 +90,55 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             <CardBody>{job.description ? <Pre className="max-h-[36rem] font-sans text-[13px] text-fg">{job.description}</Pre> : <p className="text-xs text-muted">This source only lists the title. Open the posting for details.</p>}</CardBody>
           </Card>
 
-          <Card>
-            <CardHeader title={`Contacts at ${job.company} (${contacts.length})`} description="People found for cold email. Drafting uses the best one unless you pick another." />
-            {contacts.length ? (
-              <ul className="divide-y divide-border">
-                {contacts.map((c) => (
-                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[13px]">
-                    <div className="min-w-0">
-                      <span className="font-medium">{c.name || "(no name)"}</span> <span className="text-xs text-muted">{c.title}</span>
-                      <div className="text-xs text-muted">
-                        {c.email ?? "no email"} {c.email ? <StatusPill status={c.emailStatus} /> : null}
-                        {c.linkedinUrl ? (
-                          <a href={c.linkedinUrl} target="_blank" rel="noreferrer" className="ml-2 text-accent hover:underline">
-                            LinkedIn
-                          </a>
-                        ) : null}
-                      </div>
-                    </div>
-                    {c.email ? <JobActions jobId={jobId} only="email" contactId={c.id} label="Draft email to them" /> : null}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState title="No contacts yet" description="Find contacts searches the web and the company site for recruiters and hiring managers." />
-            )}
-          </Card>
+          {env.COLD_EMAIL ? (
+            <>
+              <Card>
+                <CardHeader title={`Contacts at ${job.company} (${contacts.length})`} description="People found for cold email. Drafting uses the best one unless you pick another." />
+                {contacts.length ? (
+                  <ul className="divide-y divide-border">
+                    {contacts.map((c) => (
+                      <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[13px]">
+                        <div className="min-w-0">
+                          <span className="font-medium">{c.name || "(no name)"}</span> <span className="text-xs text-muted">{c.title}</span>
+                          <div className="text-xs text-muted">
+                            {c.email ?? "no email"} {c.email ? <StatusPill status={c.emailStatus} /> : null}
+                            {c.linkedinUrl ? (
+                              <a href={c.linkedinUrl} target="_blank" rel="noreferrer" className="ml-2 text-accent hover:underline">
+                                LinkedIn
+                              </a>
+                            ) : null}
+                          </div>
+                        </div>
+                        {c.email ? <JobActions jobId={jobId} only="email" contactId={c.id} label="Draft email to them" /> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <EmptyState title="No contacts yet" description="Find contacts searches the web and the company site for recruiters and hiring managers." />
+                )}
+              </Card>
 
-          <Card>
-            <CardHeader title={`Emails for this job (${emailRows.length})`} actions={<Link href="/outreach" className="text-xs text-accent hover:underline">Cold email →</Link>} />
-            {emailRows.length ? (
-              <ul className="divide-y divide-border">
-                {emailRows.map((e) => (
-                  <li key={e.id} className="flex flex-wrap items-center gap-2 px-4 py-2 text-[13px]">
-                    <StatusPill status={e.status} />
-                    {e.dryRun ? <DryRunBadge /> : null}
-                    <span className="min-w-0 flex-1 truncate">
-                      {e.subject} <span className="text-xs text-muted">→ {e.toEmail}</span>
-                    </span>
-                    <RelativeTime value={e.sentAt ?? e.createdAt} className="text-xs text-muted" />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState title="No emails yet" />
-            )}
-          </Card>
+              <Card>
+                <CardHeader title={`Emails for this job (${emailRows.length})`} actions={<Link href="/outreach" className="text-xs text-accent hover:underline">Cold email →</Link>} />
+                {emailRows.length ? (
+                  <ul className="divide-y divide-border">
+                    {emailRows.map((e) => (
+                      <li key={e.id} className="flex flex-wrap items-center gap-2 px-4 py-2 text-[13px]">
+                        <StatusPill status={e.status} />
+                        {e.dryRun ? <DryRunBadge /> : null}
+                        <span className="min-w-0 flex-1 truncate">
+                          {e.subject} <span className="text-xs text-muted">→ {e.toEmail}</span>
+                        </span>
+                        <RelativeTime value={e.sentAt ?? e.createdAt} className="text-xs text-muted" />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <EmptyState title="No emails yet" />
+                )}
+              </Card>
+            </>
+          ) : null}
         </div>
 
         <div className="space-y-5">
@@ -180,7 +185,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           <Card>
             <CardHeader title="Actions" />
             <CardBody className="space-y-3">
-              <JobActions jobId={jobId} />
+              <JobActions jobId={jobId} coldEmail={env.COLD_EMAIL} />
             </CardBody>
           </Card>
 

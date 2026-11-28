@@ -9,13 +9,29 @@ const JT: Record<string, string> = { internship: "internship", fulltime: "fullti
 const TAXO: Record<string, string> = { internship: "internship", "full-time": "fulltime", "part-time": "parttime", contract: "contract", temporary: "contract" };
 export const PAGES = 2;
 
+// Country sites list local jobs www.indeed.com doesn't (pk.indeed.com: Lahore, Karachi…). Plain fetch works on most of them.
+const HOSTS: [RegExp, string][] = [
+  [/pakistan|lahore|karachi|islamabad|rawalpindi|faisalabad|peshawar|multan|quetta|sialkot/i, "pk.indeed.com"],
+  [/\buae\b|emirates|dubai|abu dhabi|sharjah/i, "ae.indeed.com"],
+  [/saudi|riyadh|jeddah/i, "sa.indeed.com"],
+  [/\bindia\b|bangalore|bengaluru|mumbai|delhi|hyderabad, india|pune|chennai/i, "in.indeed.com"],
+  [/\b(uk|united kingdom|england|london|manchester)\b/i, "uk.indeed.com"],
+  [/canada|toronto|vancouver|montreal/i, "ca.indeed.com"],
+  [/australia|sydney|melbourne/i, "au.indeed.com"],
+  [/germany|deutschland|berlin|munich/i, "de.indeed.com"],
+];
+
+export function indeedHost(location: string): string {
+  return HOSTS.find(([re]) => re.test(location))?.[1] ?? "www.indeed.com";
+}
+
 export function indeedSearchUrl(q: SourceQuery, start = 0): string {
   const p = new URLSearchParams({ q: q.keywords.replace(/,/g, " or "), l: q.remoteOnly && !q.location ? "Remote" : q.location });
   if (q.maxAgeDays > 0) p.set("fromage", String(Math.min(q.maxAgeDays, 14)));
   const filters = `${q.remoteOnly ? "attr(DSQF7)" : ""}${JT[q.jobType] ? `jt(${JT[q.jobType]})` : ""}`;
   if (filters) p.set("sc", `0kf:${filters};`);
   if (start) p.set("start", String(start));
-  return `https://www.indeed.com/jobs?${p}`;
+  return `https://${indeedHost(q.location)}/jobs?${p}`;
 }
 
 interface MosaicCard {
@@ -25,6 +41,8 @@ interface MosaicCard {
   company?: string;
   formattedLocation?: string;
   remoteLocation?: boolean;
+  /** Fully remote jobs often keep a city in formattedLocation; this is the real flag. */
+  remoteWorkModel?: { type?: string };
   pubDate?: number;
   snippet?: string;
   salarySnippet?: { text?: string };
@@ -32,7 +50,7 @@ interface MosaicCard {
 }
 
 /** Job cards from an Indeed search results page (window.mosaic job-card JSON). */
-export function parseIndeedSearchHtml(html: string): RawJob[] {
+export function parseIndeedSearchHtml(html: string, host = "www.indeed.com"): RawJob[] {
   const m = /window\.mosaic\.providerData\["mosaic-provider-jobcards"\]\s*=\s*(\{.*?\});\s*\n/s.exec(html);
   if (!m) return [];
   let results: MosaicCard[] = [];
@@ -52,11 +70,11 @@ export function parseIndeedSearchHtml(html: string): RawJob[] {
       return {
         source: "indeed",
         externalId: r.jobkey,
-        url: `https://www.indeed.com/viewjob?jk=${r.jobkey}`,
+        url: `https://${host}/viewjob?jk=${r.jobkey}`,
         title,
         company: r.company!,
         location,
-        remote: !!r.remoteLocation || detectRemote(location, description),
+        remote: !!r.remoteLocation || r.remoteWorkModel?.type === "REMOTE_ALWAYS" || detectRemote(location, description),
         // Employers tick several types; the title is the better signal, then the first ticked type.
         jobType: fromTitle !== "unknown" ? fromTitle : (types[0] ?? "unknown"),
         description,

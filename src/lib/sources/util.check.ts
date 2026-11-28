@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { detectJobType, detectRemote, domainOf, guessAts, matchesQuery, pLimit, slugToName, stripHtml } from "./util";
+import { detectJobType, detectRemote, domainOf, guessAts, keywordStems, matchesQuery, normalKeywords, pLimit, slugToName, stripHtml } from "./util";
 
 const q = { keywords: "", location: "", remoteOnly: false, jobType: "any", maxAgeDays: 0 };
 
@@ -72,5 +72,15 @@ assert.equal(peak, 2);
 assert.ok(matchesQuery({ title: "Software Engineering Intern" }, { ...q, keywords: "software engineer intern" }));
 assert.ok(matchesQuery({ title: "Summer Internship 2027" }, { ...q, keywords: "intern" }));
 assert.ok(!matchesQuery({ title: "Internal Tools Engineer" }, { ...q, keywords: "intern" }));
+
+// Cache keys: order, case and spacing don't matter.
+assert.equal(normalKeywords("Node ,  React Dev,node"), normalKeywords("react dev, node"));
+assert.equal(normalKeywords("react dev, node"), "node,react dev");
+// Index pre-filter: every title matchesQuery accepts contains one of the stems.
+assert.deepEqual(keywordStems("Software Engineering Intern, internships"), ["software", "engineer", "intern"]);
+for (const [title, kw] of [["Software Engineering Intern", "software engineer intern"], ["Summer Internship 2027", "internships"], ["Senior React Developers", "react developer"]] as const) {
+  assert.ok(matchesQuery({ title }, { ...q, keywords: kw }), title);
+  assert.ok(keywordStems(kw).some((w) => title.toLowerCase().includes(w)), `${title} passes the pre-filter`);
+}
 
 console.log("util.check ok");

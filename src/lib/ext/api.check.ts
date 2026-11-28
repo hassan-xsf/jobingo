@@ -82,9 +82,10 @@ try {
   assert.equal((await api.applyQueue(userId, 10)).length, 0, "applied job leaves the queue");
 
   // discovery from the browser: due search handed out; posted jobs stored, but never rewrite an existing job; bad urls dropped
-  const [search] = await db.insert(schema.searches).values({ userId, name: "a8", keywords: "engineer" }).returning();
+  // Unique keyword: the search also matches Jobingo's shared index, which holds real jobs.
+  const [search] = await db.insert(schema.searches).values({ userId, name: "a8", keywords: name }).returning();
   assert.ok((await api.discoverTasks(userId, false)).searches.some((s) => s.id === search.id), "never-run search is due");
-  const fresh = { source: "remotive", url: `https://remotive.com/a8/${name}`, title: "Engineer", company: `A8 Test Co ${name} 2`, postedAt: new Date().toISOString() };
+  const fresh = { source: "remotive", url: `https://remotive.com/a8/${name}`, title: `Engineer ${name}`, company: `A8 Test Co ${name} 2`, postedAt: new Date().toISOString() };
   const input = api.discoverInput.parse({
     searchId: search.id,
     jobs: [
@@ -111,10 +112,14 @@ try {
   const other = await createUser(`${name}_b`, "password123");
   assert.ok("id" in other);
   try {
-    const [s2] = await db.insert(schema.searches).values({ userId: other.id, name: "b", keywords: "engineer" }).returning();
+    const [s2] = await db.insert(schema.searches).values({ userId: other.id, name: "b", keywords: name }).returning();
     await api.ingestDiscovery(other.id, api.discoverInput.parse({ searchId: s2.id, jobs: [fresh] }));
     const both = await db.select().from(schema.jobs).where(eq(schema.jobs.url, fresh.url));
     assert.equal(both.length, 2, "each poster has a private copy");
+    // applying on that url marks the applicant's own copy, never the other user's private row
+    const mineB = both.find((r) => r.fingerprint.endsWith(`#u${other.id}`))!;
+    assert.equal((await api.recordApplication(other.id, { url: fresh.url, title: "", company: "", status: "filled", fields: [] })).jobId, mineB.id);
+    assert.equal((await api.recordApplication(userId, { url: fresh.url, title: "", company: "", status: "filled", fields: [] })).jobId, mine[0].id);
     await assert.rejects(api.ingestDiscovery(other.id, api.discoverInput.parse({ searchId: search.id, jobs: [fresh] })), /not found/i, "can't post into another user's search");
   } finally {
     await db.delete(schema.users).where(eq(schema.users.id, other.id));
