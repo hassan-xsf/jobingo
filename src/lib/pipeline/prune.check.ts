@@ -2,7 +2,7 @@
 // Uses jobs dated ~10 years back and prune(3000 days), so real data is never touched.
 process.env.AI_MOCK = "true";
 import assert from "node:assert/strict";
-import { eq, like } from "drizzle-orm";
+import { eq, inArray, like } from "drizzle-orm";
 
 const { db, schema, sqlClient } = await import("@/db");
 const { prune } = await import("./prune");
@@ -25,6 +25,30 @@ try {
   const left = (await db.select({ id: schema.jobs.id }).from(schema.jobs).where(like(schema.jobs.company, CO))).map((x) => x.id).sort();
   assert.deepEqual(left, [saved.id, seen.id].sort(), "old unseen job deleted; saved and recently-seen kept");
   assert.equal((await db.select().from(schema.userJobs).where(eq(schema.userJobs.jobId, gone.id))).length, 0, "its user_jobs row cascaded");
+
+  // Duplicates: a private copy and another board's vaguer listing fold into the oldest shared row; a user's status survives.
+  const { mergeDuplicates } = await import("./prune");
+  const { samePlace } = await import("@/lib/sources/normalize");
+  assert.ok(samePlace("a|b|pakistan", "a|b|gilgit") && samePlace("a|b|lahore ferozepur road", "a|b|lahore") && samePlace("a|b|", "a|b|karachi#u3"));
+  assert.ok(!samePlace("a|b|gilgit", "a|b|hunza") && !samePlace("a|b|lahore", "a|b|lahorex"));
+  const fp = (place: string) => `${CO.toLowerCase()}|welder|${place}`;
+  const now = new Date();
+  const dup = (source: string, f: string) => ({ source, fingerprint: f, url: `https://x.test/${f}`, title: "Welder", company: CO, postedAt: now });
+  const [keep, vague, priv, other, sameBoard] = await db
+    .insert(schema.jobs)
+    .values([dup("mansab", fp("gilgit")), dup("brightspyre", fp("pakistan")), dup("olx", `${fp("gilgit")}#u${user.id}`), dup("rozee", fp("hunza")), dup("mansab", fp("skardu"))])
+    .returning({ id: schema.jobs.id });
+  await db.insert(schema.userJobs).values([
+    { userId: user.id, jobId: keep.id, status: "new" },
+    { userId: user.id, jobId: priv.id, status: "applied" },
+  ]);
+  const [app] = await db.insert(schema.applications).values({ userId: user.id, jobId: vague.id, method: "manual", status: "submitted" }).returning();
+  assert.ok((await mergeDuplicates()) >= 2);
+  const ids = (await db.select({ id: schema.jobs.id }).from(schema.jobs).where(like(schema.jobs.fingerprint, `${CO.toLowerCase()}|welder|%`))).map((x) => x.id).sort();
+  assert.deepEqual(ids, [keep.id, other.id, sameBoard.id].sort(), "vague + private merged; other city on another board and another opening on the same board kept");
+  const moved = await db.select().from(schema.userJobs).where(inArray(schema.userJobs.jobId, [keep.id, priv.id]));
+  assert.deepEqual(moved.map((m) => [m.jobId, m.status]), [[keep.id, "applied"]], "one link left, on the kept row; acted-on status beats new");
+  assert.equal((await db.select().from(schema.applications).where(eq(schema.applications.id, app.id)))[0].jobId, keep.id, "application moved");
   console.log("prune.check ok");
 } finally {
   await db.delete(schema.users).where(eq(schema.users.id, user.id));

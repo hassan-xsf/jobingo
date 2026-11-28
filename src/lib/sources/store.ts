@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { HTML_BOARDS } from "./html-boards";
-import { normalizeRawJob, type NewJob } from "./normalize";
+import { jobKey, normalizeRawJob, samePlace, type NewJob } from "./normalize";
 import { TAB_BOARDS } from "./tab-boards";
 import type { RawJob, SourceQuery } from "./types";
 import { keywordStems, matchesQuery } from "./util";
@@ -50,9 +50,8 @@ export function onBoard(source: string, url: string): boolean {
 export async function upsertJobs(raw: RawJob[], opts: { untrustedFrom?: number } = {}): Promise<{ id: number; isNew: boolean; fingerprint: string }[]> {
   const trusted = opts.untrustedFrom == null;
   const unique = new Map<string, NewJob>();
-  for (const r of raw) {
-    if (!r?.url || !r.title?.trim() || !r.company?.trim()) continue;
-    const n = normalizeRawJob(r);
+  const normalized = await onOtherBoard(raw.filter((r) => r?.url && r.title?.trim() && r.company?.trim()).map(normalizeRawJob));
+  for (const n of normalized) {
     const prev = unique.get(n.fingerprint);
     if (!prev || (n.description?.length ?? 0) > (prev.description?.length ?? 0)) unique.set(n.fingerprint, { ...prev, ...n });
   }
@@ -110,6 +109,30 @@ export async function upsertJobs(raw: RawJob[], opts: { untrustedFrom?: number }
     out.push(...res);
   }
   return out;
+}
+
+/**
+ * A job already stored from another board under a slightly different place ("Pakistan" vs "Lahore") takes that row's
+ * fingerprint, so the upsert below updates it instead of adding a duplicate. Same board + other place = another opening.
+ */
+async function onOtherBoard(rows: NewJob[]): Promise<NewJob[]> {
+  const keys = [...new Set(rows.map((r) => jobKey(r.fingerprint)))];
+  const byKey = new Map<string, { f: string; source: string }[]>();
+  // shortcut: the split_part key can't use an index; fine for a few thousand jobs, add an expression index past ~100k.
+  for (let i = 0; i < keys.length; i += 500) {
+    const res = await db
+      .select({ f: j.fingerprint, source: j.source })
+      .from(j)
+      .where(and(inArray(sql`split_part(${j.fingerprint}, '|', 1) || '|' || split_part(${j.fingerprint}, '|', 2)`, keys.slice(i, i + 500)), sql`${j.fingerprint} not like '%#u%'`))
+      .orderBy(j.id);
+    for (const r of res) byKey.set(jobKey(r.f), [...(byKey.get(jobKey(r.f)) ?? []), r]);
+  }
+  return rows.map((r) => {
+    const stored = byKey.get(jobKey(r.fingerprint)) ?? [];
+    if (stored.some((s) => s.f === r.fingerprint)) return r;
+    const hit = stored.find((s) => s.source !== r.source && samePlace(s.f, r.fingerprint));
+    return hit ? { ...r, fingerprint: hit.f } : r;
+  });
 }
 
 /** Link jobs to a user. Returns only the job ids that were not linked before. */

@@ -57,6 +57,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         aiScore: uj.aiScore,
         aiReason: uj.aiReason,
         status: uj.status,
+        closed: j.closed,
       })
       .from(uj)
       .innerJoin(j, eq(j.id, uj.jobId))
@@ -157,6 +158,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                         <div className="text-xs text-muted">
                           {r.company}
                           {r.jobType !== "unknown" ? ` · ${r.jobType}` : ""}
+                          {r.closed ? <span className="text-tone-red"> · closed</span> : null}
                         </div>
                       </td>
                       <td className="px-2 py-2 text-xs text-muted">

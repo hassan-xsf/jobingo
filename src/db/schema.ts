@@ -177,6 +177,8 @@ export const jobs = pgTable(
     firstSeenAt: now(),
     lastSeenAt: now(),
     closed: boolean().notNull().default(false),
+    /** Last time the closed-job check opened its page (src/lib/pipeline/closed.ts). */
+    checkedAt: timestamp({ withTimezone: true }),
   },
   (t) => [index().on(t.company), index().on(t.postedAt)],
 );

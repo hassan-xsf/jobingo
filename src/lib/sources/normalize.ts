@@ -29,6 +29,23 @@ export function fingerprint(company: string, title: string, location: string): s
   return `${normalizeCompany(company)}|${t}|${normalizeLocation(location)}`;
 }
 
+/** "company|title" part of a fingerprint (a private "#u" suffix dropped). */
+export const jobKey = (fp: string) => fp.split("#u")[0].split("|").slice(0, 2).join("|");
+const place = (fp: string) => fp.split("#u")[0].split("|")[2] ?? "";
+
+const VAGUE = new Set(["", "remote", "anywhere", "worldwide", "global", "hybrid", "onsite", "on site", "multiple locations", "various", "pakistan", "pk", "us", "usa", "us only", "united states", "uk", "united kingdom", "uae", "united arab emirates", "saudi arabia", "ksa", "qatar", "oman", "kuwait", "bahrain", "canada", "india", "germany", "europe", "emea"]);
+const vague = (p: string) => VAGUE.has(p) || p.startsWith("remote ");
+
+/**
+ * Two listings of the same company + title are one job when their places can't contradict: one is vague
+ * ("Pakistan", "Remote", empty) or one extends the other ("lahore" / "lahore ferozepur road"). "Gilgit" ≠ "Hunza".
+ */
+export function samePlace(fpA: string, fpB: string): boolean {
+  const a = place(fpA);
+  const b = place(fpB);
+  return a === b || vague(a) || vague(b) || a.startsWith(`${b} `) || b.startsWith(`${a} `);
+}
+
 const cap = (s: string | null | undefined, n: number) => (s ? s.trim().slice(0, n) : s ?? null);
 
 const VALID_TYPES = new Set(["internship", "fulltime", "parttime", "contract", "unknown"]);

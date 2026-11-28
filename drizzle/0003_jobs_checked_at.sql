@@ -1,0 +1,1 @@
+ALTER TABLE "jobs" ADD COLUMN "checkedAt" timestamp with time zone;

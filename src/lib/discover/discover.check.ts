@@ -98,6 +98,14 @@ try {
   assert.equal(bsAfter.lastRunAt, null);
   assert.equal(searchKey("rozee", { ...iq, keywords: "Zeta Plumber,zeta  analyst" }), searchKey("rozee", iq));
 
+  // The same job from another board with a vaguer place updates the stored row; the same board's other city is another opening.
+  const [pkWide] = await upsertJobs([{ source: "brightspyre", company: CO, title: "Zeta Welder", location: "Pakistan", url: "https://www.brightspyre.com/jobs/zeta-1" }]);
+  const [gilgit] = await upsertJobs([{ source: "mansab", company: CO, title: "Zeta Welder", location: "Gilgit", url: "https://mansab.pk/jobs/zeta-1" }]);
+  assert.equal(gilgit.id, pkWide.id, "other board, vaguer place: one row");
+  assert.equal(gilgit.isNew, false);
+  const [hunza] = await upsertJobs([{ source: "brightspyre", company: CO, title: "Zeta Welder", location: "Hunza", url: "https://www.brightspyre.com/jobs/zeta-2" }]);
+  assert.notEqual(hunza.id, pkWide.id, "same board, other city: its own row");
+
   // Crawler: a job just stored goes to every matching active search, without the search running.
   const { matchNewJobs, crawlDue } = await import("@/lib/discover/crawl");
   const [cs] = await db.insert(schema.searches).values({ userId: b.id, name: "crawl", keywords: "zeta courier", location: "Lahore" }).returning();

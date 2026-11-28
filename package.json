@@ -16,7 +16,8 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "check": "tsx scripts/check.ts",
     "user:create": "tsx scripts/create-user.ts",
-    "ext:build": "node extension/build.mjs"
+    "ext:build": "node extension/build.mjs",
+    "e2e:web": "tsx e2e/searches.e2e.ts"
   },
   "dependencies": {
     "cheerio": "^1.2.0",
