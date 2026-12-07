@@ -252,6 +252,8 @@ export const HTML_BOARDS: HtmlBoard[] = [
     id: "reliefweb",
     name: "ReliefWeb Pakistan",
     region: "pk",
+    // shortcut: its WAF 406s non-browser clients; the API (api.reliefweb.int v2) needs an approved appname. Switch once we have one.
+    browserOnly: true,
     kind: "humanitarian & NGO jobs in Pakistan",
     urls: (q) => (outside(q, ["pk"]) ? [] : terms(q).map((k) => `https://reliefweb.int/jobs?advanced-search=%28C182%29&search=${enc(k)}`)),
     latest: (n) => `https://reliefweb.int/jobs?advanced-search=%28C182%29${n > 1 ? `&page=${n - 1}` : ""}`,

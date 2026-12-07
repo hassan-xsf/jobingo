@@ -144,6 +144,7 @@ export const simplyhiredSource: JobSource = {
   name: "SimplyHired",
   region: "global",
   kind: "logged-out search page (US)",
+  browserOnly: true, // 403s datacenter IPs, WARP included
   async search(q) {
     const l = q.location || (q.remoteOnly ? "remote" : "");
     // Results are relevance-sorted and often months old; t= keeps only recent posts (1/3/7/14/30 days).
