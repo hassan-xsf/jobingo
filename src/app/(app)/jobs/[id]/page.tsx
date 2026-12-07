@@ -1,7 +1,6 @@
 import { and, desc, eq, ilike, or } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ExternalLink } from "lucide-react";
 import { db, schema } from "@/db";
 import { requireUserId } from "@/lib/current-user";
 import { env } from "@/lib/env";
@@ -11,6 +10,7 @@ import { Card, CardBody, CardHeader, DefRow } from "@/components/ui/card";
 import { EmptyState, PageHeader, Pre } from "@/components/ui/misc";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { DryRunBadge, StatusPill } from "@/components/ui/status-pill";
+import { ApplyButton } from "../apply-button";
 import { ScoreBadge } from "../score-badge";
 import { JobActions, JobCvPicker, JobNotes, JobStatusButtons } from "./job-actions";
 
@@ -69,9 +69,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         meta={<StatusPill status={uj.status} />}
         actions={
           <>
-            <a href={applyUrl} target="_blank" rel="noreferrer" className={buttonClass("primary", "sm")}>
-              Open apply page <ExternalLink />
-            </a>
+            <ApplyButton jobId={jobId} url={applyUrl} variant="primary" size="sm" />
             {job.url !== applyUrl ? (
               <a href={job.url} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>
                 Posting

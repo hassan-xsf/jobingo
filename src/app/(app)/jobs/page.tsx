@@ -12,6 +12,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { StatusPill } from "@/components/ui/status-pill";
 import { STATUS_TONE } from "@/components/tones";
+import { ApplyButton } from "./apply-button";
 import { ScoreBadge } from "./score-badge";
 
 export const metadata = { title: "Jobs" };
@@ -58,6 +59,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         aiReason: uj.aiReason,
         status: uj.status,
         closed: j.closed,
+        applyUrl: sql<string>`coalesce(nullif(${j.applyUrl}, ''), ${j.url})`,
       })
       .from(uj)
       .innerJoin(j, eq(j.id, uj.jobId))
@@ -143,6 +145,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                     <th className="px-2 py-2 font-medium">Source</th>
                     <th className="px-2 py-2 font-medium">Posted</th>
                     <th className="px-4 py-2 font-medium">Status</th>
+                    <th className="px-4 py-2 font-medium" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -172,6 +175,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                       <td className="px-4 py-2">
                         <StatusPill status={r.status} />
                       </td>
+                      <td className="px-4 py-2 text-right">{r.closed ? null : <ApplyButton jobId={r.jobId} url={r.applyUrl} />}</td>
                     </tr>
                   ))}
                 </tbody>

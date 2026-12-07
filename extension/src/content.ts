@@ -537,9 +537,10 @@ function onJobingoSite(): boolean {
 const toPage = (msg: Record<string, unknown>) => onJobingoSite() && window.postMessage({ jobingo: "ext", ...msg }, location.origin);
 const hello = () => toPage({ type: "hello", version: chrome.runtime.getManifest().version, signedIn: !!auth.token });
 window.addEventListener("message", (e: MessageEvent) => {
-  const d = e.data as { jobingo?: string; type?: string; id?: string; searchId?: number } | null;
+  const d = e.data as { jobingo?: string; type?: string; id?: string; searchId?: number; jobId?: number; url?: string } | null;
   if (e.source !== window || e.origin !== location.origin || d?.jobingo !== "page" || !onJobingoSite()) return;
   if (d.type === "ping") hello();
+  else if (d.type === "apply" && auth.token && typeof d.url === "string" && /^https?:\/\//i.test(d.url)) chrome.runtime.sendMessage({ type: "openFill", url: d.url, jobId: Number(d.jobId) || 1 });
   else if (d.type === "run" && auth.token)
     chrome.runtime.sendMessage({ type: "discover", searchId: typeof d.searchId === "number" ? d.searchId : undefined }, (r: { text?: string; data?: { error?: string } } | undefined) =>
       toPage({ type: "done", id: d.id, text: r?.text ?? r?.data?.error ?? "Finished" }),

@@ -78,6 +78,15 @@ async function fillTab(tabId: number) {
   }
 }
 
+/** One click from the Jobingo site: open the apply page in front and fill it as soon as it loads. */
+async function openFill(url: string, jobId: number) {
+  const tab = await chrome.tabs.create({ url, active: true });
+  const { fillTabs = {} } = (await chrome.storage.session.get("fillTabs")) as { fillTabs?: Record<string, number> };
+  fillTabs[tab.id] = jobId;
+  await chrome.storage.session.set({ fillTabs });
+  return { ok: true };
+}
+
 chrome.tabs.onUpdated.addListener(async (tabId: number, info: { status?: string }) => {
   if (info.status !== "complete") return;
   const { fillTabs = {} } = (await chrome.storage.session.get("fillTabs")) as { fillTabs?: Record<string, number> };
@@ -87,11 +96,13 @@ chrome.tabs.onUpdated.addListener(async (tabId: number, info: { status?: string 
   setTimeout(() => void fillTab(tabId), 1500); // SPA forms (Ashby, Lever) render after load
 });
 
-chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method?: string; body?: unknown; id?: number; n?: number; searchId?: number }, _sender: unknown, reply: (r: unknown) => void) => {
+chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method?: string; body?: unknown; id?: number; n?: number; searchId?: number; url?: string; jobId?: number }, _sender: unknown, reply: (r: unknown) => void) => {
   const p =
     msg.type === "api"
       ? api(msg.path!, msg.method, msg.body)
-      : msg.type === "cv"
+      : msg.type === "openFill"
+        ? openFill(msg.url!, msg.jobId ?? 1)
+        : msg.type === "cv"
         ? cv(msg.id!)
         : msg.type === "queue"
           ? openQueue(Math.min(Math.max(msg.n ?? 5, 1), 20))

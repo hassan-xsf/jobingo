@@ -27,9 +27,11 @@ interface Ext {
   progress: ExtProgress | null;
   /** Run one search (or every active one) in the user's browser. Resolves with the extension's summary. */
   run(searchId?: number): Promise<string>;
+  /** Open an apply page in a new tab; the extension fills the form there on its own. */
+  apply(jobId: number, url: string): void;
 }
 
-const Ctx = createContext<Ext>({ status: "checking", version: null, progress: null, run: async () => "No extension" });
+const Ctx = createContext<Ext>({ status: "checking", version: null, progress: null, run: async () => "No extension", apply: () => {} });
 export const useExtension = () => useContext(Ctx);
 
 type FromExt = { jobingo: "ext"; type: "hello"; version: string; signedIn: boolean } | ({ jobingo: "ext"; type: "progress" } & ExtProgress) | { jobingo: "ext"; type: "done"; id: string; text: string };
@@ -76,7 +78,9 @@ export function ExtensionProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  return <Ctx.Provider value={{ status, version, progress, run }}>{children}</Ctx.Provider>;
+  const apply = useCallback((jobId: number, url: string) => window.postMessage({ jobingo: "page", type: "apply", jobId, url }, location.origin), []);
+
+  return <Ctx.Provider value={{ status, version, progress, run, apply }}>{children}</Ctx.Provider>;
 }
 
 /** Sidebar status line. */
