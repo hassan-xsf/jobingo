@@ -404,6 +404,7 @@ let reported = false;
 function onSubmit() {
   if (!filledOnce || reported) return;
   reported = true;
+  void chrome.runtime.sendMessage({ type: "submitted" });
   const fields = collectFields();
   const pairs = fields
     .filter((f) => f.label && f.kind !== "file" && !(f.key && PROFILE_KEYS.has(f.key)))
@@ -535,11 +536,17 @@ function onJobingoSite(): boolean {
   }
 }
 const toPage = (msg: Record<string, unknown>) => onJobingoSite() && window.postMessage({ jobingo: "ext", ...msg }, location.origin);
-const hello = () => toPage({ type: "hello", version: chrome.runtime.getManifest().version, signedIn: !!auth.token });
+const queueState = (q?: { jobs: unknown[]; total: number }) => ({ running: !!q, left: q?.jobs.length ?? 0, total: q?.total ?? 0 });
+const hello = async () => {
+  const { applyQueue } = (await chrome.storage.local.get("applyQueue")) as { applyQueue?: { jobs: unknown[]; total: number } };
+  toPage({ type: "hello", version: chrome.runtime.getManifest().version, signedIn: !!auth.token, queue: queueState(applyQueue) });
+};
 window.addEventListener("message", (e: MessageEvent) => {
-  const d = e.data as { jobingo?: string; type?: string; id?: string; searchId?: number; jobId?: number; url?: string } | null;
+  const d = e.data as { jobingo?: string; type?: string; id?: string; searchId?: number; jobId?: number; url?: string; jobs?: unknown } | null;
   if (e.source !== window || e.origin !== location.origin || d?.jobingo !== "page" || !onJobingoSite()) return;
   if (d.type === "ping") hello();
+  else if (d.type === "applyAll" && auth.token && Array.isArray(d.jobs)) chrome.runtime.sendMessage({ type: "applyAll", jobs: d.jobs });
+  else if (d.type === "applyStop" && auth.token) chrome.runtime.sendMessage({ type: "applyStop" });
   else if (d.type === "apply" && auth.token && typeof d.url === "string" && /^https?:\/\//i.test(d.url)) chrome.runtime.sendMessage({ type: "openFill", url: d.url, jobId: Number(d.jobId) || 1 });
   else if (d.type === "run" && auth.token)
     chrome.runtime.sendMessage({ type: "discover", searchId: typeof d.searchId === "number" ? d.searchId : undefined }, (r: { text?: string; data?: { error?: string } } | undefined) =>
@@ -549,6 +556,7 @@ window.addEventListener("message", (e: MessageEvent) => {
 chrome.storage.onChanged.addListener((c: Record<string, { newValue?: unknown }>, area: string) => {
   if (area !== "local") return;
   if (c.discoverProgress) toPage({ type: "progress", ...(c.discoverProgress.newValue as object) });
+  if (c.applyQueue) toPage({ type: "queue", ...queueState(c.applyQueue.newValue as { jobs: unknown[]; total: number } | undefined) });
   if (c.token || c.server) void loadAuth().then(hello);
 });
 void loadAuth().then(hello);

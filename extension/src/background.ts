@@ -87,6 +87,46 @@ async function openFill(url: string, jobId: number) {
   return { ok: true };
 }
 
+// ── auto apply all: work through a list one job at a time. Each tab fills itself; the next opens when you submit or close it ──
+
+interface ApplyQueue {
+  jobs: { jobId: number; url: string }[];
+  total: number;
+  tabId?: number;
+}
+const getQueue = async () => ((await chrome.storage.local.get("applyQueue")) as { applyQueue?: ApplyQueue }).applyQueue;
+
+async function nextApply() {
+  const q = await getQueue();
+  if (!q) return;
+  const job = q.jobs.shift();
+  if (!job) return void (await chrome.storage.local.remove("applyQueue"));
+  const tab = await chrome.tabs.create({ url: job.url, active: true });
+  q.tabId = tab.id;
+  await chrome.storage.local.set({ applyQueue: q });
+  const { fillTabs = {} } = (await chrome.storage.session.get("fillTabs")) as { fillTabs?: Record<string, number> };
+  fillTabs[tab.id] = job.jobId;
+  await chrome.storage.session.set({ fillTabs });
+}
+
+async function startApplyAll(jobs: { jobId: number; url: string }[]) {
+  const ok = jobs.filter((j) => /^https?:\/\//i.test(j.url)).slice(0, 100);
+  if (!ok.length) return { ok: false, text: "No jobs to apply to" };
+  await chrome.storage.local.set({ applyQueue: { jobs: ok, total: ok.length } });
+  await nextApply();
+  return { ok: true, text: `Applying to ${ok.length} jobs` };
+}
+
+chrome.tabs.onRemoved.addListener(async (tabId: number) => {
+  if ((await getQueue())?.tabId === tabId) await nextApply();
+});
+
+/** A form in the queue's current tab was submitted: leave the confirmation on screen a moment, then close it, which opens the next job. */
+async function submitted(tabId?: number) {
+  if (tabId && (await getQueue())?.tabId === tabId) setTimeout(() => void chrome.tabs.remove(tabId).catch(() => {}), 6000);
+  return { ok: true };
+}
+
 chrome.tabs.onUpdated.addListener(async (tabId: number, info: { status?: string }) => {
   if (info.status !== "complete") return;
   const { fillTabs = {} } = (await chrome.storage.session.get("fillTabs")) as { fillTabs?: Record<string, number> };
@@ -96,13 +136,19 @@ chrome.tabs.onUpdated.addListener(async (tabId: number, info: { status?: string 
   setTimeout(() => void fillTab(tabId), 1500); // SPA forms (Ashby, Lever) render after load
 });
 
-chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method?: string; body?: unknown; id?: number; n?: number; searchId?: number; url?: string; jobId?: number }, _sender: unknown, reply: (r: unknown) => void) => {
+chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method?: string; body?: unknown; id?: number; n?: number; searchId?: number; url?: string; jobId?: number; jobs?: { jobId: number; url: string }[] }, sender: { tab?: { id: number } }, reply: (r: unknown) => void) => {
   const p =
     msg.type === "api"
       ? api(msg.path!, msg.method, msg.body)
       : msg.type === "openFill"
         ? openFill(msg.url!, msg.jobId ?? 1)
-        : msg.type === "cv"
+        : msg.type === "applyAll"
+          ? startApplyAll(msg.jobs ?? [])
+          : msg.type === "applyStop"
+            ? chrome.storage.local.remove("applyQueue").then(() => ({ ok: true }))
+            : msg.type === "submitted"
+              ? submitted(sender.tab?.id)
+              : msg.type === "cv"
         ? cv(msg.id!)
         : msg.type === "queue"
           ? openQueue(Math.min(Math.max(msg.n ?? 5, 1), 20))

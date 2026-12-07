@@ -1,8 +1,9 @@
-import { and, count, desc, eq, gte, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import Link from "next/link";
 import { Briefcase } from "lucide-react";
 import { db, schema } from "@/db";
 import { requireUserId } from "@/lib/current-user";
+import { jobFilter, STATUSES, type JobParams } from "@/lib/jobs-filter";
 import { SOURCES } from "@/lib/sources";
 import { Card } from "@/components/ui/card";
 import { buttonClass } from "@/components/ui/button";
@@ -12,35 +13,21 @@ import { Pagination } from "@/components/ui/pagination";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { StatusPill } from "@/components/ui/status-pill";
 import { STATUS_TONE } from "@/components/tones";
+import { ApplyAllButton } from "./apply-all-button";
 import { ApplyButton } from "./apply-button";
 import { ScoreBadge } from "./score-badge";
 
 export const metadata = { title: "Jobs" };
 
-const STATUSES = ["new", "saved", "applying", "applied", "interview", "offer", "rejected", "hidden"] as const;
 const PAGE_SIZE = 50;
 
-type Params = { status?: string; min?: string; source?: string; search?: string; q?: string; page?: string };
-
-export default async function JobsPage({ searchParams }: { searchParams: Promise<Params> }) {
+export default async function JobsPage({ searchParams }: { searchParams: Promise<JobParams> }) {
   const userId = await requireUserId();
   const sp = await searchParams;
-  const status = STATUSES.includes(sp.status as (typeof STATUSES)[number]) ? sp.status! : sp.status === "all" ? "all" : "active";
-  const min = Math.max(0, Math.min(100, Number(sp.min) || 0));
   const page = Math.max(1, Number(sp.page) || 1);
   const uj = schema.userJobs;
   const j = schema.jobs;
-  const effective = sql<number>`coalesce(${uj.aiScore}, ${uj.score})`;
-
-  const base: SQL[] = [eq(uj.userId, userId)];
-  if (min) base.push(gte(effective, min));
-  if (sp.source) base.push(eq(j.source, sp.source));
-  if (Number(sp.search)) base.push(eq(uj.searchId, Number(sp.search)));
-  if (sp.q?.trim()) {
-    const like = `%${sp.q.trim().replace(/[%_]/g, "\\$&")}%`;
-    base.push(or(ilike(j.title, like), ilike(j.company, like), ilike(j.location, like))!);
-  }
-  const statusCond = status === "all" ? undefined : status === "active" ? sql`${uj.status} not in ('hidden','rejected')` : eq(uj.status, status);
+  const { status, base, statusCond, effective } = jobFilter(userId, sp);
 
   const [rows, [{ total }], tabCounts, searches] = await Promise.all([
     db
@@ -92,9 +79,12 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         title="Jobs"
         description="Every job your searches found, best fit first. Score = AI score when available, else the free rule score."
         actions={
-          <Link href="/searches" className={buttonClass("secondary", "sm")}>
-            Manage searches
-          </Link>
+          <>
+            <ApplyAllButton params={{ ...sp, page: undefined }} />
+            <Link href="/searches" className={buttonClass("secondary", "sm")}>
+              Manage searches
+            </Link>
+          </>
         }
       />
       <LinkTabs items={tabs} active={status} />

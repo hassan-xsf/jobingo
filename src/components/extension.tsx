@@ -29,17 +29,23 @@ interface Ext {
   run(searchId?: number): Promise<string>;
   /** Open an apply page in a new tab; the extension fills the form there on its own. */
   apply(jobId: number, url: string): void;
+  /** Auto-apply queue run by the extension, one job at a time. Null when idle. */
+  queue: { left: number; total: number } | null;
+  applyAll(jobs: { jobId: number; url: string }[]): void;
+  stopApply(): void;
 }
 
-const Ctx = createContext<Ext>({ status: "checking", version: null, progress: null, run: async () => "No extension", apply: () => {} });
+const Ctx = createContext<Ext>({ status: "checking", version: null, progress: null, run: async () => "No extension", apply: () => {}, queue: null, applyAll: () => {}, stopApply: () => {} });
 export const useExtension = () => useContext(Ctx);
 
-type FromExt = { jobingo: "ext"; type: "hello"; version: string; signedIn: boolean } | ({ jobingo: "ext"; type: "progress" } & ExtProgress) | { jobingo: "ext"; type: "done"; id: string; text: string };
+type Queue = { running: boolean; left: number; total: number };
+type FromExt = { jobingo: "ext"; type: "hello"; version: string; signedIn: boolean; queue?: Queue } | ({ jobingo: "ext"; type: "queue" } & Queue) | ({ jobingo: "ext"; type: "progress" } & ExtProgress) | { jobingo: "ext"; type: "done"; id: string; text: string };
 
 export function ExtensionProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<ExtStatus>("checking");
   const [version, setVersion] = useState<string | null>(null);
   const [progress, setProgress] = useState<ExtProgress | null>(null);
+  const [queue, setQueue] = useState<Ext["queue"]>(null);
   const waiting = useRef(new Map<string, (text: string) => void>());
 
   useEffect(() => {
@@ -50,7 +56,9 @@ export function ExtensionProvider({ children }: { children: ReactNode }) {
       if (d.type === "hello") {
         setVersion(d.version);
         setStatus(d.signedIn ? "connected" : "signed-out");
-      } else if (d.type === "progress") setProgress(d.running ? d : null);
+        setQueue(d.queue?.running ? d.queue : null);
+      } else if (d.type === "queue") setQueue(d.running ? d : null);
+      else if (d.type === "progress") setProgress(d.running ? d : null);
       else if (d.type === "done") {
         waiting.current.get(d.id)?.(d.text);
         waiting.current.delete(d.id);
@@ -80,7 +88,10 @@ export function ExtensionProvider({ children }: { children: ReactNode }) {
 
   const apply = useCallback((jobId: number, url: string) => window.postMessage({ jobingo: "page", type: "apply", jobId, url }, location.origin), []);
 
-  return <Ctx.Provider value={{ status, version, progress, run, apply }}>{children}</Ctx.Provider>;
+  const applyAll = useCallback((jobs: { jobId: number; url: string }[]) => window.postMessage({ jobingo: "page", type: "applyAll", jobs }, location.origin), []);
+  const stopApply = useCallback(() => window.postMessage({ jobingo: "page", type: "applyStop" }, location.origin), []);
+
+  return <Ctx.Provider value={{ status, version, progress, run, apply, queue, applyAll, stopApply }}>{children}</Ctx.Provider>;
 }
 
 /** Sidebar status line. */

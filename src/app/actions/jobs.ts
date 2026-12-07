@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import { db, schema } from "@/db";
 import { autoApply } from "@/lib/apply/auto";
 import { findContactsForJob } from "@/lib/contacts";
 import { requireUserId } from "@/lib/current-user";
+import { jobFilter, type JobParams } from "@/lib/jobs-filter";
 import { linkUserJobs } from "@/lib/sources/store";
 import { draftEmailForJob } from "@/lib/email/compose";
 import { coldEmailOff } from "./cold-email";
@@ -147,4 +148,21 @@ export async function openJob(fd: FormData): Promise<void> {
   if (!job || (job.fp.includes("#u") && !job.fp.endsWith(`#u${userId}`))) notFound();
   await linkUserJobs(userId, null, [jobId]);
   redirect(`/jobs/${jobId}`);
+}
+
+const APPLY_ALL_MAX = 100;
+
+/** Jobs matching the Jobs page filter that are still worth applying to, best fit first, for the extension to work through. */
+export async function applyAllQueue(sp: JobParams): Promise<{ jobId: number; url: string }[]> {
+  const userId = await requireUserId();
+  const { base, statusCond, effective } = jobFilter(userId, sp);
+  const uj = schema.userJobs;
+  const j = schema.jobs;
+  return db
+    .select({ jobId: j.id, url: sql<string>`coalesce(nullif(${j.applyUrl}, ''), ${j.url})` })
+    .from(uj)
+    .innerJoin(j, eq(j.id, uj.jobId))
+    .where(and(...base, statusCond, eq(j.closed, false), sql`${uj.status} in ('new','saved','applying')`))
+    .orderBy(desc(effective), desc(sql`coalesce(${j.postedAt}, ${j.firstSeenAt})`))
+    .limit(APPLY_ALL_MAX);
 }

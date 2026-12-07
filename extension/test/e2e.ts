@@ -144,6 +144,26 @@ try {
   await popup.locator("#msg").filter({ hasText: /No new matches/ }).waitFor({ timeout: 15_000 });
   console.log("queue: opened top match in a background tab and filled it; second click doesn't reopen it");
 
+  // ── apply all: one tab at a time; closing or submitting a tab opens the next ──
+  const jobs = [1, 2].map((n) => ({ jobId: qJob.id, url: `${site}/fixture.html?all=${n}` }));
+  const first = ctx.waitForEvent("page", (p) => p.url().includes("all=1"));
+  await popup.evaluate((j) => chrome.runtime.sendMessage({ type: "applyAll", jobs: j }), jobs);
+  const t1 = await first;
+  await t1.waitForFunction(() => (document.getElementById("email") as HTMLInputElement | null)?.value === "ada@example.dev", null, { timeout: 20_000 });
+  assert.equal(ctx.pages().some((p) => p.url().includes("all=2")), false, "second job waits for the first");
+  const second = ctx.waitForEvent("page", (p) => p.url().includes("all=2"));
+  await t1.close();
+  const t2 = await second;
+  await t2.waitForFunction(() => (document.getElementById("email") as HTMLInputElement | null)?.value === "ada@example.dev", null, { timeout: 20_000 });
+  await t2.waitForFunction(() => (document.getElementById("why") as HTMLTextAreaElement | null)?.value === "mock answer", null, { timeout: 20_000 }); // last step of the fill
+  await t2.waitForTimeout(500);
+  const closed = t2.waitForEvent("close", { timeout: 20_000 });
+  await t2.click("#submit");
+  await closed;
+  for (let i = 0; i < 50 && Object.keys(await sw.evaluate(() => chrome.storage.local.get("applyQueue"))).length; i++) await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(await sw.evaluate(() => chrome.storage.local.get("applyQueue")), {}, "queue cleared after the last job");
+  console.log("apply all: opened jobs one by one, closed tab skipped, submit moved on");
+
   // â”€â”€ discovery: popup "Find jobs now" fetches the search from this browser and posts the jobs back â”€â”€
   assert.ok(await sw.evaluate(() => chrome.alarms.get("discover")), "5-minute discovery alarm registered");
   await sw.evaluate(() => chrome.alarms.clear("discover")); // so it can't race the click below
