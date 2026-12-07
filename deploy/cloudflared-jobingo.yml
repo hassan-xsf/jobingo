@@ -1,0 +1,6 @@
+tunnel: e46550bf-d096-47b6-b6d2-152657d0fb88
+credentials-file: /etc/cloudflared/jobingo.json
+ingress:
+  - hostname: jobingo.ihassn.com
+    service: http://127.0.0.1:3100
+  - service: http_status:404

@@ -1,4 +1,5 @@
 import "./ats-boards-db"; // server: boards come from the DB
+import "./fetch-proxy"; // server: blocked fetches retry through FETCH_PROXY
 import type { JobSource } from "./types";
 import { atsSearchSource } from "./ats-discovery";
 import { catalog } from "./catalog";

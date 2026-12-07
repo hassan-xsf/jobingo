@@ -188,6 +188,16 @@ export const TAB_BOARDS: TabBoard[] = [
     },
   }),
   tabBoard({
+    id: "careerjet",
+    name: "Careerjet Pakistan",
+    region: "pk",
+    kind: "aggregator of Pakistani company sites and boards; needs the extension (bot check)",
+    tab: {
+      urls: (q) => (outside(q, ["pk"]) ? [] : terms(q).map((k) => `https://www.careerjet.com.pk/jobs?s=${enc(k)}&l=${enc(where(q) || "Pakistan")}`)),
+      cfg: { link: "careerjet\\.com\\.pk/jobad/pk[0-9a-f]+" },
+    },
+  }),
+  tabBoard({
     id: "startupjobs",
     name: "Startup.jobs (Pakistan)",
     region: "pk",

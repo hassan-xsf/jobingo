@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { detectJobType, detectRemote, domainOf, guessAts, keywordStems, matchesQuery, normalKeywords, pLimit, slugToName, stripHtml } from "./util";
+import { detectJobType, detectRemote, domainOf, fetchText, guessAts, keywordStems, matchesQuery, normalKeywords, pLimit, setBlockedRetry, slugToName, stripHtml } from "./util";
 
 const q = { keywords: "", location: "", remoteOnly: false, jobType: "any", maxAgeDays: 0 };
 
@@ -81,6 +81,26 @@ assert.deepEqual(keywordStems("Software Engineering Intern, internships"), ["sof
 for (const [title, kw] of [["Software Engineering Intern", "software engineer intern"], ["Summer Internship 2027", "internships"], ["Senior React Developers", "react developer"]] as const) {
   assert.ok(matchesQuery({ title }, { ...q, keywords: kw }), title);
   assert.ok(keywordStems(kw).some((w) => title.toLowerCase().includes(w)), `${title} passes the pre-filter`);
+}
+
+// Blocked fetch (403 / network error) gets one retry through the server's proxy; other statuses don't.
+{
+  const real = globalThis.fetch;
+  let direct: Response | Error = new Response("no", { status: 403 });
+  globalThis.fetch = (async () => {
+    if (direct instanceof Error) throw direct;
+    return direct;
+  }) as typeof fetch;
+  setBlockedRetry(async () => new Response("via proxy"));
+  assert.equal(await fetchText("https://x.test/"), "via proxy");
+  direct = new Error("fetch failed");
+  assert.equal(await fetchText("https://x.test/"), "via proxy");
+  direct = new Response("gone", { status: 404 });
+  await assert.rejects(fetchText("https://x.test/"), /HTTP 404/);
+  setBlockedRetry(null);
+  direct = new Response("no", { status: 403 });
+  await assert.rejects(fetchText("https://x.test/"), /HTTP 403/);
+  globalThis.fetch = real;
 }
 
 console.log("util.check ok");

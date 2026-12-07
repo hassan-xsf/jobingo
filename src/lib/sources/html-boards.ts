@@ -26,6 +26,8 @@ export function htmlBoard(b: {
   name: string;
   region: Region;
   kind?: string;
+  /** Site drops foreign IPs (Pakistani govt portals): only the extension, on the user's own IP, can read it. */
+  browserOnly?: boolean;
   urls(q: SourceQuery): string[];
   /** Newest-jobs listing URL for page n (1-based); null = no such page. Boards without one aren't crawled. */
   latest?(n: number): string | null;
@@ -49,6 +51,7 @@ export function htmlBoard(b: {
     name: b.name,
     region: b.region,
     kind: b.kind ?? "logged-out search page",
+    browserOnly: b.browserOnly,
     html: { urls: b.urls, cfg: b.cfg },
     async search(q) {
       const jobs: RawJob[] = [];
@@ -108,6 +111,7 @@ export const HTML_BOARDS: HtmlBoard[] = [
     id: "njp",
     name: "National Jobs Portal (Govt)",
     region: "pk",
+    browserOnly: true,
     kind: "federal government jobs (njp.gov.pk)",
     urls: (q) => (outside(q, ["pk"]) ? [] : terms(q).map((k) => `https://njp.gov.pk/jobs/live?q=${enc(k)}`)),
     latest: (n) => `https://njp.gov.pk/jobs/live?page=${n}`,
@@ -117,6 +121,7 @@ export const HTML_BOARDS: HtmlBoard[] = [
     id: "punjabjobs",
     name: "Punjab Job Portal (Govt)",
     region: "pk",
+    browserOnly: true,
     kind: "Punjab government jobs (jobs.punjab.gov.pk), all live jobs",
     // Its search is client-side: the jobs page lists every open post, our matcher filters.
     urls: (q) => (outside(q, ["pk"]) ? [] : ["https://jobs.punjab.gov.pk/new_recruit/jobs"]),
@@ -188,13 +193,22 @@ export const HTML_BOARDS: HtmlBoard[] = [
     cfg: { link: "jobs\\.taraki\\.co/jobs/[a-z0-9-]+", location: "h3 + p span" },
   }),
   htmlBoard({
+    id: "pakpositions",
+    name: "PakPositions",
+    region: "pk",
+    kind: "private-sector jobs, newest first (its search pages error, so our matcher filters)",
+    urls: (q) => (outside(q, ["pk"]) ? [] : ["https://www.pakpositions.com/"]),
+    latest: (n) => (n === 1 ? "https://www.pakpositions.com/" : null),
+    cfg: { link: "pakpositions\\.com/jobs/[a-z0-9-]+-\\d+$", title: "a.jobtitle" },
+  }),
+  htmlBoard({
     id: "hiredpk",
     name: "Hired.pk",
     region: "pk",
     urls: (q) => (outside(q, ["pk"]) ? [] : terms(q).map((k) => `https://hired.pk/search?position=${enc(k)}&city=${enc(where(q).split(",")[0] ?? "")}`)),
     // Home = newest 20; deeper pages exist per city only.
     latest: (n) => (n === 1 ? "https://hired.pk/" : n <= 4 ? `https://hired.pk/jobs/${["lahore", "karachi", "islamabad"][n - 2]}` : null),
-    cfg: { link: "hired\\.pk/job/[a-z0-9-]+\\.html", company: "h3 + div strong", location: "h3 + div .text-secondary" },
+    cfg: { link: "hired\\.pk/job/[a-z0-9-]+\\.html", company: "p.meta", location: ".place" },
   }),
   htmlBoard({
     id: "jobscompk",

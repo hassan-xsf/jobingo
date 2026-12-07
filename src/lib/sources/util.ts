@@ -88,12 +88,22 @@ export class HttpError extends Error {
   }
 }
 
+type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+/** Server-only second try for a fetch the host blocked or dropped (fetch-proxy.ts routes it through another IP). */
+let retryBlocked: Fetch | null = null;
+export const setBlockedRetry = (f: Fetch | null) => void (retryBlocked = f);
+
 async function get(url: string, init: RequestInit = {}): Promise<Response> {
-  const res = await fetch(url, {
+  const opts = (): RequestInit => ({
     ...init,
     headers: { "User-Agent": BROWSER_UA, ...(init.headers as Record<string, string>) },
     signal: init.signal ?? AbortSignal.timeout(20_000),
   });
+  let res = await fetch(url, opts()).catch((err) => {
+    if (!retryBlocked) throw err;
+    return retryBlocked(url, opts());
+  });
+  if (retryBlocked && [403, 406, 429].includes(res.status)) res = await retryBlocked(url, opts()).catch(() => res);
   if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status} for ${url}`);
   return res;
 }

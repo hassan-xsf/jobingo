@@ -1,0 +1,24 @@
+[Unit]
+Description=Jobingo cron worker (single instance)
+After=network-online.target postgresql.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/jobingo
+EnvironmentFile=/home/ubuntu/jobingo.prod.env
+Environment=TZ=Asia/Karachi
+ExecStart=/usr/bin/node --import tsx worker/index.ts
+Restart=always
+RestartSec=10
+# Shared 1-core box: crawls yield to Ledo and the web app.
+Nice=10
+CPUWeight=50
+MemoryMax=1500M
+TimeoutStopSec=60
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

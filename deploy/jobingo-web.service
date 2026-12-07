@@ -1,0 +1,19 @@
+[Unit]
+Description=Jobingo web (Next.js)
+After=network-online.target postgresql.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/jobingo
+# Repo .env holds the keys; this file overrides host values (process env beats dotenv).
+EnvironmentFile=/home/ubuntu/jobingo.prod.env
+ExecStart=/home/ubuntu/jobingo/node_modules/.bin/next start -p 3100 -H 127.0.0.1
+Restart=always
+RestartSec=5
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

@@ -92,7 +92,10 @@ export function extractJobs(cfg: TabCfg, doc: Document = document, here: string 
   // Under 120 chars: longer text is a whole card, not a field. Titles get 300 (NTS: "Govt. of the Punjab Specialized…").
   const short = (el: Element, max = 120) => {
     // A logo's alt text is the company on some boards (selected with cfg.company "img…").
-    const t = clean(el.tagName === "IMG" ? el.getAttribute("alt") : ((el as HTMLElement).innerText ?? el.textContent));
+    let t = clean(el.tagName === "IMG" ? el.getAttribute("alt") : ((el as HTMLElement).innerText ?? el.textContent));
+    // Cut-off text ("Growth Executi…"): the title attribute often holds it whole (PakPositions).
+    const full = clean(el.getAttribute("title"));
+    if (/(…|\.\.\.)$/.test(t) && full.startsWith(t.replace(/(…|\.\.\.)$/, ""))) t = full;
     return t.length > 1 && t.length < max ? t : "";
   };
   const find = (card: Element, sel: string | undefined, rx: RegExp, skip: Element | null, title: string) => {
