@@ -222,6 +222,19 @@ $("queue").addEventListener("click", async () => {
   const r = (await chrome.runtime.sendMessage({ type: "queue", n: Number($<HTMLSelectElement>("n").value) })) as { text?: string; data?: { error?: string } };
   msg(r.text ?? r.data?.error ?? "Failed");
 });
+async function renderApplying() {
+  const { applyQueue } = (await chrome.storage.local.get("applyQueue")) as { applyQueue?: { jobs: unknown[]; total: number; skipped?: unknown[] } };
+  $("applyingCard").hidden = !applyQueue;
+  if (applyQueue) $("applyingText").textContent = `${applyQueue.total - applyQueue.jobs.length} of ${applyQueue.total} opened${applyQueue.skipped?.length ? ` · ${applyQueue.skipped.length} need you` : ""}.`;
+}
+$("stopApply").addEventListener("click", async () => {
+  await chrome.runtime.sendMessage({ type: "applyStop" });
+  msg("Stopped. No more tabs will open.");
+});
+chrome.storage.onChanged.addListener((c: Record<string, unknown>, area: string) => {
+  if (area === "local" && c.applyQueue) void renderApplying();
+});
+void renderApplying();
 $("discover").addEventListener("click", async () => {
   const btn = $<HTMLButtonElement>("discover");
   btn.disabled = true;

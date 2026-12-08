@@ -161,6 +161,18 @@ try {
   assert.deepEqual(await sw.evaluate(() => chrome.storage.local.get("applyQueue")), {}, "queue cleared after the last job");
   console.log("apply all: opened jobs one by one, closed tab skipped, submitted on its own and moved on");
 
+  // Stop: the popup's button clears the queue, so closing the open tab doesn't open the next job.
+  const stopJobs = [1, 2].map((n) => ({ jobId: qJob.id, url: `${site}/fixture.html?stop=${n}` }));
+  const s1 = ctx.waitForEvent("page", (p) => p.url().includes("stop=1"));
+  await popup.evaluate((j) => chrome.runtime.sendMessage({ type: "applyAll", jobs: j }), stopJobs);
+  const st1 = await s1;
+  await popup.evaluate(() => chrome.runtime.sendMessage({ type: "applyStop" }));
+  assert.deepEqual(await sw.evaluate(() => chrome.storage.local.get("applyQueue")), {}, "stop clears the queue");
+  await st1.close();
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.equal(ctx.pages().some((p) => p.url().includes("stop=2")), false, "no more tabs after stop");
+  console.log("apply all: stop clears the queue and no further tabs open");
+
   // A question the bank has never seen: it stops and asks, then carries on with the answer and learns it.
   const askTab = ctx.waitForEvent("page", (p) => p.url().includes("ask=1"));
   await popup.evaluate((j) => chrome.runtime.sendMessage({ type: "applyAll", jobs: j }), [{ jobId: qJob.id, url: `${site}/fixture.html?ask=1` }]);

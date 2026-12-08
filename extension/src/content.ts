@@ -507,6 +507,12 @@ function banner(text: string) {
 /** One step of the driver, every 1.5s. Waits (never clicks twice) while the page reacts or the person answers. */
 async function autoTick() {
   if (done || filling) return;
+  if ((await send({ type: "autoMode" }))?.auto !== true) {
+    // Stopped (or this tab is no longer the queue's): leave the form alone.
+    done = true;
+    document.getElementById("jobingo-auto")?.remove();
+    return;
+  }
   const now = Date.now();
   const top = window.top === window;
   if (pending) {

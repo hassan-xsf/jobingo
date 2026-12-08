@@ -124,7 +124,15 @@ async function startApplyAll(jobs: { jobId: number; url: string }[]) {
 }
 
 chrome.tabs.onRemoved.addListener(async (tabId: number) => {
-  if ((await getQueue())?.tabId === tabId) await nextApply();
+  const q = await getQueue();
+  if (q?.tabId !== tabId) return;
+  // Closed by hand before it finished: park it so a re-run doesn't open it again.
+  if (!q.done && q.cur) {
+    (q.skipped ??= []).push({ jobId: q.cur, reason: "tab closed before it finished" });
+    await chrome.storage.local.set({ applyQueue: q });
+    void api("queue-result", "POST", { jobId: q.cur, outcome: "attention", reason: "tab closed before it finished" });
+  }
+  await nextApply();
 });
 
 /** Is this the queue's open tab? Its content script then drives the form on its own. */
@@ -163,7 +171,7 @@ chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method
         : msg.type === "applyAll"
           ? startApplyAll(msg.jobs ?? [])
           : msg.type === "applyStop"
-            ? chrome.storage.local.remove("applyQueue").then(() => ({ ok: true }))
+            ? Promise.all([chrome.storage.local.remove("applyQueue"), chrome.storage.session.remove("fillTabs")]).then(() => ({ ok: true }))
             : msg.type === "submitted" || msg.type === "autoDone"
               ? autoDone(sender.tab?.id, msg.reason)
               : msg.type === "autoMode"
