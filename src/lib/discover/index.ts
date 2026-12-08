@@ -188,12 +188,12 @@ export async function dropMisfits(userId: number, searchId: number): Promise<num
 }
 
 /**
- * Delete a search and the jobs it found that the user never touched ("new"). Jobs they acted on stay.
- * Then the other searches re-link any of those jobs they also match, so nothing they want goes missing.
+ * Delete a search. With dropJobs, also the jobs it found that the user never touched ("new"); jobs they acted on stay,
+ * and the other searches re-link any of the dropped ones they also match, so nothing they want goes missing.
  */
-export async function deleteSearchAndJobs(userId: number, searchId: number): Promise<number> {
+export async function deleteSearchAndJobs(userId: number, searchId: number, dropJobs: boolean): Promise<number> {
   const uj = schema.userJobs;
-  const gone = await db.delete(uj).where(and(eq(uj.userId, userId), eq(uj.searchId, searchId), eq(uj.status, "new"))).returning({ id: uj.jobId });
+  const gone = dropJobs ? await db.delete(uj).where(and(eq(uj.userId, userId), eq(uj.searchId, searchId), eq(uj.status, "new"))).returning({ id: uj.jobId }) : [];
   await db.delete(schema.searches).where(and(eq(schema.searches.id, searchId), eq(schema.searches.userId, userId)));
   if (gone.length) {
     for (const s of await db.select().from(schema.searches).where(eq(schema.searches.userId, userId))) {

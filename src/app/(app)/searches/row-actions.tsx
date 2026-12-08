@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Button, buttonClass } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/input";
 import { useExtension } from "@/components/extension";
 import { deleteSearch, runSearchNow, toggleSearch } from "@/app/actions/searches";
 
@@ -19,7 +20,20 @@ export function SearchRowActions({ id, active, jobs }: { id: number; active: boo
           {active ? "Pause" : "Resume"}
         </SubmitButton>
       </ActionForm>
-      <ActionForm action={deleteSearch} confirm="Delete this search? Jobs it found that you haven't touched leave your list too. Saved, applied and other jobs you acted on stay." showMessage={false}>
+      <ActionForm
+        action={deleteSearch}
+        confirm="Delete this search? The jobs it found stay in your list unless you tick the box."
+        confirmFields={
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox name="dropJobs" className="mt-0.5" />
+            <span>
+              Also remove the jobs it found that I haven&apos;t touched
+              <span className="block text-xs text-muted">Saved, applied and any job you acted on always stay. Jobs another search also matches stay too.</span>
+            </span>
+          </label>
+        }
+        showMessage={false}
+      >
         <input type="hidden" name="id" value={id} />
         <SubmitButton variant="ghost" size="xs" className="text-tone-red hover:bg-tone-red/10 hover:text-tone-red">
           Delete

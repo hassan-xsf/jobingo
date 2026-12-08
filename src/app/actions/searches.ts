@@ -73,7 +73,7 @@ export async function saveSearch(_: ActionResult | null, fd: FormData): Promise<
 export async function deleteSearch(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
   try {
     const userId = await requireUserId();
-    const removed = await deleteSearchAndJobs(userId, Number(fd.get("id")));
+    const removed = await deleteSearchAndJobs(userId, Number(fd.get("id")), fd.get("dropJobs") === "on");
     revalidatePath("/searches");
     revalidatePath("/jobs");
     return ok(removed ? `Deleted; removed ${removed} jobs you hadn't touched` : "Deleted");

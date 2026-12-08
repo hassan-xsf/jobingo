@@ -123,10 +123,15 @@ try {
   await seedFromIndex(b.id, ws.id);
   const linkOf = async (jobId: number) => (await db.select().from(schema.userJobs).where(and(eq(schema.userJobs.userId, b.id), eq(schema.userJobs.jobId, jobId))))[0];
   assert.equal((await linkOf(far.id))?.searchId, ws.id);
-  assert.equal(await deleteSearchAndJobs(b.id, cs.id), 1);
+  const [ks] = await db.insert(schema.searches).values({ userId: b.id, name: "keep", keywords: "zeta keeper" }).returning();
+  const [kj] = await upsertJobs([{ source: "mustakbil", company: CO, title: "Zeta Keeper", location: "Lahore", url: "https://www.mustakbil.com/jobs/job/999999993" }]);
+  await seedFromIndex(b.id, ks.id);
+  assert.equal(await deleteSearchAndJobs(b.id, ks.id, false), 0);
+  assert.equal((await linkOf(kj.id))?.status, "new", "plain delete keeps every job");
+  assert.equal(await deleteSearchAndJobs(b.id, cs.id, true), 1);
   assert.equal((await linkOf(cj.id))?.searchId, ws.id, "job the other search also matches is kept, under it");
   await db.update(schema.userJobs).set({ status: "saved" }).where(and(eq(schema.userJobs.userId, b.id), eq(schema.userJobs.jobId, far.id)));
-  await deleteSearchAndJobs(b.id, ws.id);
+  await deleteSearchAndJobs(b.id, ws.id, true);
   assert.equal(await linkOf(cj.id), undefined, "untouched job gone");
   assert.equal((await linkOf(far.id))?.status, "saved", "acted-on job stays");
   console.log("discover.check ok");

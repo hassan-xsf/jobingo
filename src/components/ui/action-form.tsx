@@ -19,6 +19,7 @@ export function ActionForm({
   children,
   className,
   confirm,
+  confirmFields,
   resetOnSuccess = false,
   showMessage = true,
   messageClassName,
@@ -29,6 +30,8 @@ export function ActionForm({
   className?: string;
   /** Ask before submitting (destructive actions). */
   confirm?: string;
+  /** Inputs shown in the confirm popup; their values are sent with the form. */
+  confirmFields?: ReactNode;
   resetOnSuccess?: boolean;
   showMessage?: boolean;
   messageClassName?: string;
@@ -39,6 +42,7 @@ export function ActionForm({
   const formRef = useRef<HTMLFormElement>(null);
   const confirmRef = useRef<HTMLDialogElement>(null);
   const pendingData = useRef<FormData | null>(null);
+  const extraRef = useRef<HTMLFormElement>(null);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -73,6 +77,11 @@ export function ActionForm({
       </form>
       {confirm ? (
         <Dialog ref={confirmRef} title="Are you sure?" description={confirm}>
+          {confirmFields ? (
+            <form ref={extraRef} className="mb-4" onSubmit={(e) => e.preventDefault()}>
+              {confirmFields}
+            </form>
+          ) : null}
           <div className="flex justify-end gap-2">
             <Button size="md" onClick={() => confirmRef.current?.close()}>
               Cancel
@@ -83,6 +92,7 @@ export function ActionForm({
               onClick={() => {
                 confirmRef.current?.close();
                 const fd = pendingData.current;
+                if (fd && extraRef.current) for (const [k, v] of new FormData(extraRef.current)) fd.set(k, v);
                 if (fd) startTransition(() => dispatch(fd));
               }}
             >

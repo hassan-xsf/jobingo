@@ -6,7 +6,7 @@
  */
 process.env.AI_MOCK = "true";
 import assert from "node:assert/strict";
-import { eq, like } from "drizzle-orm";
+import { and, eq, inArray, isNull, like } from "drizzle-orm";
 import { chromium, expect } from "playwright/test";
 
 const { db, schema, sqlClient } = await import("@/db");
@@ -119,9 +119,20 @@ try {
   console.log(`fresher in Karachi or remote: ${linked.filter((j) => j.status === "new").length} new jobs, all fit (${s.experience}, ${s.location}, +remote ${s.includeRemote})`);
 
   await page.goto(`${BASE}/searches`);
+  const untouched = (await db.select({ id: schema.userJobs.jobId }).from(schema.userJobs).where(and(eq(schema.userJobs.searchId, s.id), eq(schema.userJobs.status, "new")))).map((r) => r.id);
   await row.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByLabel(/Also remove the jobs/).check();
   await page.getByRole("dialog").getByRole("button", { name: "Confirm" }).click();
   await expect(row).toHaveCount(0, { timeout: 15_000 });
+  if (untouched.length) {
+    // Removed, or re-linked under another search that also matches; never left orphaned.
+    const left = await db
+      .select({ id: schema.userJobs.jobId })
+      .from(schema.userJobs)
+      .where(and(eq(schema.userJobs.userId, s.userId), inArray(schema.userJobs.jobId, untouched), isNull(schema.userJobs.searchId)));
+    assert.equal(left.length, 0, "ticked: the search's untouched jobs removed");
+  }
+  console.log(`delete with "also remove": ${untouched.length} untouched jobs removed`);
   console.log("searches.e2e ok");
 } finally {
   await browser.close();
