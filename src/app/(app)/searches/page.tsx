@@ -66,7 +66,7 @@ export default async function SearchesPage() {
                       {s.lastResult ? ` · ${s.lastResult}` : ""}
                     </p>
                   </div>
-                  <SearchRowActions id={s.id} active={s.active} jobs={jobCount.get(s.id) ?? 0} />
+                  <SearchRowActions id={s.id} name={s.name} active={s.active} jobs={jobCount.get(s.id) ?? 0} />
                 </div>
                 <Expandable summary="Edit" className="text-xs">
                   <SearchForm

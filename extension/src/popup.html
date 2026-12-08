@@ -105,12 +105,14 @@
     <form id="login" hidden>
       <main>
         <div class="card">
-          <h2>Sign in</h2>
-          <p class="hint">Use your Jobingo account. The extension fills forms and finds jobs from this browser.</p>
+          <h2>Connect</h2>
+          <p class="hint">Signed in to Jobingo in this browser? One click connects the extension to that account.</p>
+          <button type="button" id="connect" class="primary">Connect with Jobingo</button>
+          <p class="hint">Or sign in here:</p>
           <label class="f" for="username">Username<input id="username" autocomplete="username" required /></label>
           <label class="f" for="password">Password<input id="password" type="password" autocomplete="current-password" required /></label>
           <label class="f" for="server">Server<input id="server" type="url" required /></label>
-          <button type="submit" class="primary">Sign in</button>
+          <button type="submit">Sign in</button>
         </div>
       </main>
     </form>

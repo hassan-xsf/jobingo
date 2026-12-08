@@ -36,6 +36,8 @@ async function show() {
   $("toHome").hidden = !signedIn || view !== "settings";
   $("foot").hidden = !signedIn;
   $("who").textContent = signedIn ? `Signed in as ${me!.data.username}` : "Your job hunt, on autopilot";
+  // The website compares this with its own user to tell whether the extension is on the same account.
+  if (signedIn) await chrome.storage.local.set({ user: String(me!.data.username) });
   if (!signedIn && me && me.status !== 401) msg(String(me.data.error ?? "Can't reach the server"));
   if (signedIn) await renderStatus();
 }
@@ -178,9 +180,16 @@ $("login").addEventListener("submit", async (e) => {
   msg("Signing in…");
   const r = await call("login", "POST", { username: $<HTMLInputElement>("username").value, password: $<HTMLInputElement>("password").value });
   if (!r.ok) return msg(String(r.data.error ?? "Sign in failed"));
-  await chrome.storage.local.set({ token: r.data.token });
+  await chrome.storage.local.set({ token: r.data.token, user: $<HTMLInputElement>("username").value.trim().toLowerCase() });
   msg("");
   await show();
+});
+
+// The site connects the extension by itself once it loads (components/extension.tsx), so just open it.
+$("connect").addEventListener("click", async () => {
+  const { server } = await chrome.storage.local.get("server");
+  chrome.tabs.create({ url: `${String(server || DEFAULT_SERVER).replace(/\/+$/, "")}/searches` });
+  window.close();
 });
 
 $("logout").addEventListener("click", async () => {

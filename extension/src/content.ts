@@ -667,25 +667,37 @@ chrome.runtime.onMessage.addListener((m: { type: string }, _s: unknown, reply: (
 // On the configured server's own pages (top frame only), the site can see that the extension is installed and signed
 // in, and start a search run here. Only same-window messages from that exact origin are accepted; the token never
 // leaves the extension.
-function onJobingoSite(): boolean {
+// The Jobingo site this build was downloaded from (the download route rewrites this URL to the server's own).
+const HOME = "http://localhost:3100";
+const originOf = (u: string) => {
   try {
-    return window.top === window && new URL(auth.server).origin === location.origin;
+    return new URL(u).origin;
   } catch {
-    return false;
+    return "";
   }
-}
+};
+/** The site this extension is signed in to. */
+const onServer = () => window.top === window && originOf(auth.server) === location.origin;
+/** Also its home site while signed out or pointed elsewhere, so that site can connect it in one go. */
+const onJobingoSite = () => onServer() || (window.top === window && originOf(HOME) === location.origin);
 const toPage = (msg: Record<string, unknown>) => onJobingoSite() && window.postMessage({ jobingo: "ext", ...msg }, location.origin);
 type QueueData = { jobs: unknown[]; total: number; skipped?: unknown[] };
 const queueState = (q?: QueueData) => ({ running: !!q, left: q?.jobs.length ?? 0, total: q?.total ?? 0, skipped: q?.skipped?.length ?? 0 });
 const hello = async () => {
-  const { applyQueue } = (await chrome.storage.local.get("applyQueue")) as { applyQueue?: QueueData };
-  toPage({ type: "hello", version: chrome.runtime.getManifest().version, signedIn: !!auth.token, queue: queueState(applyQueue) });
+  const { applyQueue, discoverProgress, user } = (await chrome.storage.local.get(["applyQueue", "discoverProgress", "user"])) as { applyQueue?: QueueData; discoverProgress?: object; user?: string };
+  const signedIn = !!auth.token && onServer();
+  toPage({ type: "hello", version: chrome.runtime.getManifest().version, signedIn, user: signedIn ? (user ?? "") : "", queue: queueState(applyQueue) });
+  if (signedIn && discoverProgress) toPage({ type: "progress", ...discoverProgress });
 };
 window.addEventListener("message", (e: MessageEvent) => {
-  const d = e.data as { jobingo?: string; type?: string; id?: string; searchId?: number; jobId?: number; url?: string; jobs?: unknown } | null;
+  const d = e.data as { jobingo?: string; type?: string; id?: string; searchId?: number; jobId?: number; url?: string; jobs?: unknown; token?: unknown; user?: unknown } | null;
   if (e.source !== window || e.origin !== location.origin || d?.jobingo !== "page" || !onJobingoSite()) return;
-  if (d.type === "ping") hello();
-  else if (d.type === "applyAll" && auth.token && Array.isArray(d.jobs)) chrome.runtime.sendMessage({ type: "applyAll", jobs: d.jobs });
+  if (d.type === "ping") return void hello();
+  // The signed-in site hands over a fresh token for its user: the extension now works for that account on this site.
+  if (d.type === "connect" && typeof d.token === "string" && /^jbg_[\w-]{20,}$/.test(d.token) && typeof d.user === "string")
+    return void chrome.storage.local.set({ server: location.origin, token: d.token, user: d.user });
+  if (!onServer()) return;
+  if (d.type === "applyAll" && auth.token && Array.isArray(d.jobs)) chrome.runtime.sendMessage({ type: "applyAll", jobs: d.jobs });
   else if (d.type === "applyStop" && auth.token) chrome.runtime.sendMessage({ type: "applyStop" });
   else if (d.type === "apply" && auth.token && typeof d.url === "string" && /^https?:\/\//i.test(d.url)) chrome.runtime.sendMessage({ type: "openFill", url: d.url, jobId: Number(d.jobId) || 1 });
   else if (d.type === "run" && auth.token)
@@ -695,8 +707,9 @@ window.addEventListener("message", (e: MessageEvent) => {
 });
 chrome.storage.onChanged.addListener((c: Record<string, { newValue?: unknown }>, area: string) => {
   if (area !== "local") return;
+  if (!onServer() && !(c.token || c.server || c.user)) return;
   if (c.discoverProgress) toPage({ type: "progress", ...(c.discoverProgress.newValue as object) });
   if (c.applyQueue) toPage({ type: "queue", ...queueState(c.applyQueue.newValue as QueueData | undefined) });
-  if (c.token || c.server) void loadAuth().then(hello);
+  if (c.token || c.server || c.user) void loadAuth().then(hello);
 });
 void loadAuth().then(hello);

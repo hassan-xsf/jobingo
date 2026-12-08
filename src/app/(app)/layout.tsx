@@ -12,7 +12,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Boards only a browser can search: real-browser tab boards, plus whatever this server is configured not to fetch.
   const browserOnly = SOURCES.filter((s) => s.browserOnly || (env.SERVER_SOURCES.length > 0 && !env.SERVER_SOURCES.includes(s.id))).length;
   return (
-    <ExtensionProvider>
+    <ExtensionProvider username={user.username}>
       <div className="flex min-h-screen flex-col lg:flex-row">
         <Sidebar
           dryRun={env.DRY_RUN}

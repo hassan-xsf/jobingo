@@ -83,7 +83,30 @@ const ctx = await chromium.launchPersistentContext(profileDir, {
 });
 try {
   const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent("serviceworker"));
-  await sw.evaluate(([server, token]) => chrome.storage.local.set({ server, token }), [base, token]);
+  // ── connect: signed out, the Jobingo site hands over a token for its user; the extension then reports that user ──
+  await sw.evaluate((server) => chrome.storage.local.set({ server, token: "", user: "" }), base);
+  const sitePage = await ctx.newPage();
+  await sitePage.goto(`${base}/fixture.html`);
+  const hello = (want: (d: { signedIn: boolean; user: string }) => boolean) =>
+    sitePage.evaluate(
+      (src) =>
+        new Promise<{ signedIn: boolean; user: string }>((res) => {
+          const ok = new Function("d", `return (${src})(d)`) as (d: unknown) => boolean;
+          addEventListener("message", (e) => e.data?.jobingo === "ext" && e.data.type === "hello" && ok(e.data) && res(e.data));
+          postMessage({ jobingo: "page", type: "ping" }, location.origin);
+        }),
+      want.toString(),
+    );
+  assert.equal((await hello(() => true)).signedIn, false, "signed out at first");
+  const connected = hello((d) => d.signedIn);
+  await sitePage.evaluate((t) => postMessage({ jobingo: "page", type: "connect", token: t, user: "ada" }, location.origin), token);
+  assert.equal((await connected).user, "ada");
+  assert.equal(await sw.evaluate(() => chrome.storage.local.get("token").then((s) => s.token)), token);
+  await sitePage.evaluate(() => postMessage({ jobingo: "page", type: "connect", token: "not-a-token", user: "eve" }, location.origin));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await sw.evaluate(() => chrome.storage.local.get("token").then((s) => s.token)), token, "malformed token ignored");
+  await sitePage.close();
+  console.log("connect: the site signs the extension in for its user");
 
   // â”€â”€ fixture â”€â”€
   const page = await ctx.newPage();

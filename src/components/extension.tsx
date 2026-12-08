@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { extensionToken } from "@/app/actions/extension";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Puzzle, X } from "lucide-react";
 import { cn } from "@/components/cn";
@@ -39,14 +40,17 @@ const Ctx = createContext<Ext>({ status: "checking", version: null, progress: nu
 export const useExtension = () => useContext(Ctx);
 
 type Queue = { running: boolean; left: number; total: number; skipped: number };
-type FromExt = { jobingo: "ext"; type: "hello"; version: string; signedIn: boolean; queue?: Queue } | ({ jobingo: "ext"; type: "queue" } & Queue) | ({ jobingo: "ext"; type: "progress" } & ExtProgress) | { jobingo: "ext"; type: "done"; id: string; text: string };
+type FromExt = { jobingo: "ext"; type: "hello"; version: string; signedIn: boolean; user?: string; queue?: Queue } | ({ jobingo: "ext"; type: "queue" } & Queue) | ({ jobingo: "ext"; type: "progress" } & ExtProgress) | { jobingo: "ext"; type: "done"; id: string; text: string };
 
-export function ExtensionProvider({ children }: { children: ReactNode }) {
+export function ExtensionProvider({ username, children }: { username: string; children: ReactNode }) {
+  const router = useRouter();
   const [status, setStatus] = useState<ExtStatus>("checking");
   const [version, setVersion] = useState<string | null>(null);
   const [progress, setProgress] = useState<ExtProgress | null>(null);
   const [queue, setQueue] = useState<Ext["queue"]>(null);
   const waiting = useRef(new Map<string, (text: string) => void>());
+  const connecting = useRef(false);
+  const wasRunning = useRef(false);
 
   useEffect(() => {
     const on = (e: MessageEvent) => {
@@ -55,11 +59,23 @@ export function ExtensionProvider({ children }: { children: ReactNode }) {
       if (d?.jobingo !== "ext") return;
       if (d.type === "hello") {
         setVersion(d.version);
-        setStatus(d.signedIn ? "connected" : "signed-out");
         setQueue(d.queue?.running ? d.queue : null);
+        // Signed out, on another server, or on another account: connect it to this user, once per page load.
+        // (No `user` at all = an extension older than auto-connect: trust its sign-in.)
+        if (!d.signedIn || (d.user !== undefined && d.user !== username)) {
+          setStatus("signed-out");
+          if (!connecting.current) {
+            connecting.current = true;
+            void extensionToken().then((t) => window.postMessage({ jobingo: "page", type: "connect", ...t }, location.origin));
+          }
+        } else setStatus("connected");
       } else if (d.type === "queue") setQueue(d.running ? d : null);
-      else if (d.type === "progress") setProgress(d.running ? d : null);
-      else if (d.type === "done") {
+      else if (d.type === "progress") {
+        setProgress(d.running ? d : null);
+        // A run finished (started here, from the popup or in the background): show what it found.
+        if (wasRunning.current && !d.running) router.refresh();
+        wasRunning.current = d.running;
+      } else if (d.type === "done") {
         waiting.current.get(d.id)?.(d.text);
         waiting.current.delete(d.id);
         setProgress(null);
@@ -73,7 +89,7 @@ export function ExtensionProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("message", on);
       clearTimeout(t);
     };
-  }, []);
+  }, [username, router]);
 
   const run = useCallback(
     (searchId?: number) =>

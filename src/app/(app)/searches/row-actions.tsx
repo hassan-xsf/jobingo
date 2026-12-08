@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/input";
 import { useExtension } from "@/components/extension";
 import { deleteSearch, runSearchNow, toggleSearch } from "@/app/actions/searches";
 
-export function SearchRowActions({ id, active, jobs }: { id: number; active: boolean; jobs: number }) {
+export function SearchRowActions({ id, name, active, jobs }: { id: number; name: string; active: boolean; jobs: number }) {
   return (
     // One button row; Run now's status text wraps onto its own full-width line below (order-last + basis-full).
     <div className="flex w-full flex-wrap items-center justify-end gap-1.5 sm:w-72 sm:shrink-0">
@@ -42,28 +42,30 @@ export function SearchRowActions({ id, active, jobs }: { id: number; active: boo
       <Link href={`/jobs?search=${id}`} className={buttonClass("secondary", "xs")}>
         View {jobs} jobs
       </Link>
-      <RunNow id={id} active={active} />
+      <RunNow id={id} name={name} active={active} />
     </div>
   );
 }
 
 /** With the extension: run in the user's browser now, every board, live progress. Without: the server's boards. */
-function RunNow({ id, active }: { id: number; active: boolean }) {
+function RunNow({ id, name, active }: { id: number; name: string; active: boolean }) {
   const ext = useExtension();
   const router = useRouter();
   const [mine, setMine] = useState(false);
   const [result, setResult] = useState<string | null>(null);
 
   if (ext.status === "connected") {
-    const p = mine ? ext.progress : null;
-    const busy = mine && !result;
+    // Any run in the extension shows here, also one started from its popup or in the background.
+    const p = ext.progress?.running && ((mine && !result) || !ext.progress.search || ext.progress.search.startsWith(`${name} (`)) ? ext.progress : null;
+    const busy = !!p || (mine && !result);
+    const other = !p && !!ext.progress?.running;
     return (
       <>
         <Button
           size="xs"
           variant="primary"
-          disabled={busy || !active}
-          title={active ? undefined : "Resume the search first"}
+          disabled={busy || other || !active}
+          title={!active ? "Resume the search first" : other ? "Another search is running in the extension" : undefined}
           onClick={async () => {
             setMine(true);
             setResult(null);
