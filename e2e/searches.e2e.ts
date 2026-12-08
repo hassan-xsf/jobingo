@@ -65,7 +65,7 @@ try {
   const title = await first.locator("td:nth-child(3) a").innerText();
   const id = await first.locator('input[form="bulk"][name="jobId"]').getAttribute("value");
   const byId = page.locator("tbody tr", { has: page.locator(`input[form="bulk"][name="jobId"][value="${id}"]`) });
-  await first.getByRole("button", { name: `Hide ${title}` }).click();
+  await first.getByRole("button", { name: `Remove ${title}` }).click();
   await expect(byId).toHaveCount(0, { timeout: 15_000 });
   await page.goto(`${jobsUrl}&status=hidden`);
   await byId.getByRole("button", { name: `Restore ${title}` }).click();
@@ -89,7 +89,7 @@ try {
   await page.goto(jobsUrl);
   const pageIds = await page.locator('input[form="bulk"][name="jobId"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
   await page.getByLabel("Select all jobs on this page").check();
-  await page.locator("#bulk").getByRole("button", { name: "Hide" }).click();
+  await page.locator("#bulk").getByRole("button", { name: "Remove ticked" }).click();
   await expect(page.locator(`input[form="bulk"][name="jobId"][value="${pageIds[0]}"]`)).toHaveCount(0, { timeout: 15_000 });
   const still = await page.locator('input[form="bulk"][name="jobId"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
   assert.equal(still.filter((x) => pageIds.includes(x)).length, 0, "every ticked job hidden");
@@ -134,6 +134,15 @@ try {
   assert.ok(kept.length >= 1 && kept.every((r) => r.status === "applied"), `only applied left: ${JSON.stringify(kept)}`);
   assert.equal((await db.select().from(schema.searches).where(eq(schema.searches.id, s.id))).length, 1, "search kept");
   console.log(`remove jobs popup: search's jobs removed, ${kept.length} applied kept, search kept`);
+  // Again with "also remove the ones I applied to": nothing of the search is left.
+  await page.getByRole("button", { name: "Remove jobs" }).click();
+  await dlg.getByLabel("Jobs from search").selectOption(String(s.id));
+  await dlg.getByLabel(/Also remove the \d+ I applied to/).check();
+  await dlg.getByLabel(/Also delete the search/).uncheck();
+  await expect(dlg.getByRole("button", { name: `Remove ${kept.length}` })).toBeEnabled();
+  await dlg.getByRole("button", { name: `Remove ${kept.length}` }).click();
+  await expect.poll(async () => (await ofSearch()).length, { timeout: 15_000 }).toBe(0);
+  console.log("remove jobs popup with applied ticked: search emptied");
 
   await page.goto(`${BASE}/searches`);
   const untouched = (await db.select({ id: schema.userJobs.jobId }).from(schema.userJobs).where(and(eq(schema.userJobs.searchId, s.id), eq(schema.userJobs.status, "new")))).map((r) => r.id);

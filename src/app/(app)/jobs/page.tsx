@@ -162,8 +162,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
             <Undo2 /> Restore
           </button>
         ) : (
-          <button type="submit" name="to" value="hidden" className={buttonClass("secondary", "xs")} title="Hidden jobs leave this list and Auto apply all skips them">
-            <EyeOff /> Hide
+          <button type="submit" name="to" value="hidden" className={buttonClass("secondary", "xs")} title="Takes them out of the list; Auto apply all skips them. Undo from the Hidden tab.">
+            <EyeOff /> Remove ticked
           </button>
         )}
       </form>
@@ -228,11 +228,12 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                             form="bulk"
                             name="one"
                             value={`${r.jobId}:${r.status === "hidden" ? "new" : "hidden"}`}
-                            className={buttonClass("ghost", "xs")}
-                            title={r.status === "hidden" ? "Restore this job" : "Hide this job: it leaves the list and Auto apply all skips it"}
-                            aria-label={r.status === "hidden" ? `Restore ${r.title}` : `Hide ${r.title}`}
+                            className={r.status === "hidden" ? buttonClass("secondary", "xs") : `${buttonClass("secondary", "xs")} text-tone-red hover:bg-tone-red/10 hover:text-tone-red`}
+                            title={r.status === "hidden" ? "Put this job back in the list" : "Take this job out of the list; Auto apply all skips it and searches won't add it back. Undo from the Hidden tab."}
+                            aria-label={r.status === "hidden" ? `Restore ${r.title}` : `Remove ${r.title}`}
                           >
                             {r.status === "hidden" ? <Undo2 /> : <EyeOff />}
+                            {r.status === "hidden" ? "Restore" : "Remove"}
                           </button>
                         </div>
                       </td>
