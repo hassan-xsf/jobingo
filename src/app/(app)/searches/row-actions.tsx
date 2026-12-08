@@ -27,8 +27,8 @@ export function SearchRowActions({ id, active, jobs }: { id: number; active: boo
           <label className="flex items-start gap-2 text-sm">
             <Checkbox name="dropJobs" className="mt-0.5" />
             <span>
-              Also remove the jobs it found that I haven&apos;t touched
-              <span className="block text-xs text-muted">Saved, applied and any job you acted on always stay. Jobs another search also matches stay too.</span>
+              Also remove the jobs it found
+              <span className="block text-xs text-muted">Applied, interview and the rest of your application history always stay. Jobs another search also matches stay too.</span>
             </span>
           </label>
         }

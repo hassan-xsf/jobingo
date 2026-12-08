@@ -119,9 +119,26 @@ try {
   console.log(`fresher in Karachi or remote: ${linked.filter((j) => j.status === "new").length} new jobs, all fit (${s.experience}, ${s.location}, +remote ${s.includeRemote})`);
 
   await page.goto(`${BASE}/searches`);
+  // Jobs page → Remove jobs: pick the search, keep the search itself, every non-applied job of it goes.
+  const ofSearch = () => db.select({ id: schema.userJobs.jobId, status: schema.userJobs.status }).from(schema.userJobs).where(eq(schema.userJobs.searchId, s.id));
+  await db.update(schema.userJobs).set({ status: "applied" }).where(inArray(schema.userJobs.jobId, (await ofSearch()).slice(0, 1).map((r) => r.id)));
+  await page.goto(`${BASE}/jobs`);
+  await page.getByRole("button", { name: "Remove jobs" }).click();
+  const dlg = page.getByRole("dialog");
+  await dlg.getByLabel("Jobs from search").selectOption(String(s.id));
+  await expect(dlg.getByText(/will be removed from/)).toBeVisible({ timeout: 15_000 });
+  await dlg.getByLabel(/Also delete the search/).uncheck();
+  await dlg.getByRole("button", { name: /^Remove \d+/ }).click();
+  await expect(page.getByText(/^Removed \d+ jobs?$/)).toBeVisible({ timeout: 15_000 });
+  const kept = await ofSearch();
+  assert.ok(kept.length >= 1 && kept.every((r) => r.status === "applied"), `only applied left: ${JSON.stringify(kept)}`);
+  assert.equal((await db.select().from(schema.searches).where(eq(schema.searches.id, s.id))).length, 1, "search kept");
+  console.log(`remove jobs popup: search's jobs removed, ${kept.length} applied kept, search kept`);
+
+  await page.goto(`${BASE}/searches`);
   const untouched = (await db.select({ id: schema.userJobs.jobId }).from(schema.userJobs).where(and(eq(schema.userJobs.searchId, s.id), eq(schema.userJobs.status, "new")))).map((r) => r.id);
   await row.getByRole("button", { name: "Delete" }).click();
-  await page.getByRole("dialog").getByLabel(/Also remove the jobs/).check();
+  await page.getByRole("dialog").getByLabel(/Also remove the jobs it found/).check();
   await page.getByRole("dialog").getByRole("button", { name: "Confirm" }).click();
   await expect(row).toHaveCount(0, { timeout: 15_000 });
   if (untouched.length) {

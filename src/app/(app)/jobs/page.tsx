@@ -16,6 +16,7 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { STATUS_TONE } from "@/components/tones";
 import { ApplyAllButton } from "./apply-all-button";
 import { ApplyButton } from "./apply-button";
+import { RemoveJobsButton } from "./remove-jobs-button";
 import { SelectAll, StatusSelect } from "./row-controls";
 import { ScoreBadge } from "./score-badge";
 
@@ -85,6 +86,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         actions={
           <>
             <ApplyAllButton params={{ ...sp, page: undefined }} />
+            <RemoveJobsButton params={{ ...sp, page: undefined, status: status === "active" ? undefined : status }} searches={searches} />
             <Link href="/searches" className={buttonClass("secondary", "sm")}>
               Manage searches
             </Link>

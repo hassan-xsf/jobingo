@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
@@ -8,7 +8,7 @@ import { db, schema } from "@/db";
 import { autoApply } from "@/lib/apply/auto";
 import { findContactsForJob } from "@/lib/contacts";
 import { requireUserId } from "@/lib/current-user";
-import { jobFilter, STATUSES, type JobParams } from "@/lib/jobs-filter";
+import { jobFilter, STATUSES, TRACKED, type JobParams } from "@/lib/jobs-filter";
 import { linkUserJobs } from "@/lib/sources/store";
 import { draftEmailForJob } from "@/lib/email/compose";
 import { coldEmailOff } from "./cold-email";
@@ -165,6 +165,31 @@ export async function applyAllQueue(sp: JobParams): Promise<{ jobId: number; url
     .where(and(...base, statusCond, eq(j.closed, false), sql`${uj.status} in ('new','saved','applying')`))
     .orderBy(desc(effective), desc(sql`coalesce(${j.postedAt}, ${j.firstSeenAt})`))
     .limit(APPLY_ALL_MAX);
+}
+
+/** The Jobs page filter (any status tab but Active, which would skip hidden ones), minus the application history. */
+function removable(userId: number, sp: JobParams) {
+  const { base, statusCond } = jobFilter(userId, { ...sp, status: sp.status || "all" });
+  return and(...base, statusCond, notInArray(schema.userJobs.status, [...TRACKED]));
+}
+
+export async function removeJobsCount(sp: JobParams): Promise<number> {
+  const userId = await requireUserId();
+  const [{ n }] = await db.select({ n: count() }).from(schema.userJobs).innerJoin(schema.jobs, eq(schema.jobs.id, schema.userJobs.jobId)).where(removable(userId, sp));
+  return n;
+}
+
+/** Remove every job matching the filter except applied/tracked ones; optionally delete the search too so it can't re-add them. */
+export async function removeJobs(sp: JobParams, dropSearch: boolean): Promise<string> {
+  const userId = await requireUserId();
+  const uj = schema.userJobs;
+  const ids = db.select({ id: uj.jobId }).from(uj).innerJoin(schema.jobs, eq(schema.jobs.id, uj.jobId)).where(removable(userId, sp));
+  const gone = await db.delete(uj).where(and(eq(uj.userId, userId), inArray(uj.jobId, ids))).returning({ id: uj.jobId });
+  const searchId = Number(sp.search);
+  if (dropSearch && searchId) await db.delete(schema.searches).where(and(eq(schema.searches.id, searchId), eq(schema.searches.userId, userId)));
+  revalidatePath("/jobs");
+  revalidatePath("/searches");
+  return `Removed ${gone.length} job${gone.length === 1 ? "" : "s"}${dropSearch && searchId ? " and the search" : ""}`;
 }
 
 /**
