@@ -187,6 +187,23 @@ export async function dropMisfits(userId: number, searchId: number): Promise<num
   return drop.length;
 }
 
+/**
+ * Delete a search and the jobs it found that the user never touched ("new"). Jobs they acted on stay.
+ * Then the other searches re-link any of those jobs they also match, so nothing they want goes missing.
+ */
+export async function deleteSearchAndJobs(userId: number, searchId: number): Promise<number> {
+  const uj = schema.userJobs;
+  const gone = await db.delete(uj).where(and(eq(uj.userId, userId), eq(uj.searchId, searchId), eq(uj.status, "new"))).returning({ id: uj.jobId });
+  await db.delete(schema.searches).where(and(eq(schema.searches.id, searchId), eq(schema.searches.userId, userId)));
+  if (gone.length) {
+    for (const s of await db.select().from(schema.searches).where(eq(schema.searches.userId, userId))) {
+      const linked = await linkUserJobs(userId, s.id, await fitting(s, await findIndexedJobs(userId, s, s.sources)));
+      if (linked.length) await scoreNewJobs(userId, s, linked);
+    }
+  }
+  return gone.length;
+}
+
 /** Rule-score every new job (free), AI-rerank only the best few, pick a CV for the ones worth applying to. */
 export async function scoreNewJobs(userId: number, search: typeof schema.searches.$inferSelect, jobIds: number[]): Promise<number> {
   const [profile] = await db.select().from(schema.profiles).where(eq(schema.profiles.userId, userId));

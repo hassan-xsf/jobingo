@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { requireUserId } from "@/lib/current-user";
-import { dropMisfits, runSearch, seedFromIndex } from "@/lib/discover";
+import { deleteSearchAndJobs, dropMisfits, runSearch, seedFromIndex } from "@/lib/discover";
 import { EXPERIENCE, type Experience } from "@/lib/scoring/rules";
 import { SOURCES } from "@/lib/sources";
 import { fail, ok, toFailure, zodMessage, type ActionResult } from "./result";
@@ -73,9 +73,10 @@ export async function saveSearch(_: ActionResult | null, fd: FormData): Promise<
 export async function deleteSearch(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
   try {
     const userId = await requireUserId();
-    await db.delete(schema.searches).where(and(eq(schema.searches.id, Number(fd.get("id"))), eq(schema.searches.userId, userId)));
+    const removed = await deleteSearchAndJobs(userId, Number(fd.get("id")));
     revalidatePath("/searches");
-    return ok("Deleted");
+    revalidatePath("/jobs");
+    return ok(removed ? `Deleted; removed ${removed} jobs you hadn't touched` : "Deleted");
   } catch (err) {
     return toFailure(err);
   }

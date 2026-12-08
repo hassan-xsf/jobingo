@@ -19,7 +19,7 @@ export function SearchRowActions({ id, active, jobs }: { id: number; active: boo
           {active ? "Pause" : "Resume"}
         </SubmitButton>
       </ActionForm>
-      <ActionForm action={deleteSearch} confirm="Delete this search? Jobs it found stay in your list." showMessage={false}>
+      <ActionForm action={deleteSearch} confirm="Delete this search? Jobs it found that you haven't touched leave your list too. Saved, applied and other jobs you acted on stay." showMessage={false}>
         <input type="hidden" name="id" value={id} />
         <SubmitButton variant="ghost" size="xs" className="text-tone-red hover:bg-tone-red/10 hover:text-tone-red">
           Delete

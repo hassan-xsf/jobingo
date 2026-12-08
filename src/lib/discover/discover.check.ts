@@ -116,6 +116,19 @@ try {
   assert.equal(got.find((g) => g.jobId === cj.id)?.searchId, cs.id, "linked to the search it matched");
   assert.ok(!got.some((g) => g.jobId === far.id), "wrong city not linked");
   assert.ok(crawlDue("rozee") && crawlDue("mansab"), "never-crawled boards are due");
+
+  // Deleting a search drops its untouched jobs; ones another search matches re-link there; acted-on ones stay.
+  const { deleteSearchAndJobs } = await import("@/lib/discover");
+  const [ws] = await db.insert(schema.searches).values({ userId: b.id, name: "wide", keywords: "zeta courier" }).returning();
+  await seedFromIndex(b.id, ws.id);
+  const linkOf = async (jobId: number) => (await db.select().from(schema.userJobs).where(and(eq(schema.userJobs.userId, b.id), eq(schema.userJobs.jobId, jobId))))[0];
+  assert.equal((await linkOf(far.id))?.searchId, ws.id);
+  assert.equal(await deleteSearchAndJobs(b.id, cs.id), 1);
+  assert.equal((await linkOf(cj.id))?.searchId, ws.id, "job the other search also matches is kept, under it");
+  await db.update(schema.userJobs).set({ status: "saved" }).where(and(eq(schema.userJobs.userId, b.id), eq(schema.userJobs.jobId, far.id)));
+  await deleteSearchAndJobs(b.id, ws.id);
+  assert.equal(await linkOf(cj.id), undefined, "untouched job gone");
+  assert.equal((await linkOf(far.id))?.status, "saved", "acted-on job stays");
   console.log("discover.check ok");
 } finally {
   await db.delete(schema.users).where(like(schema.users.username, "test_a5_%"));
