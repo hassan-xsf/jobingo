@@ -7,8 +7,10 @@ import { autoApplyAction, draftEmailAction, findContactsAction, saveJobNotes, se
 const STATUS_BUTTONS = [
   { status: "saved", label: "Save" },
   { status: "applied", label: "Applied" },
+  { status: "responded", label: "Got a response" },
   { status: "interview", label: "Interview" },
   { status: "offer", label: "Offer" },
+  { status: "accepted", label: "Accepted" },
   { status: "rejected", label: "Rejected" },
   { status: "hidden", label: "Hide" },
   { status: "new", label: "Reset" },

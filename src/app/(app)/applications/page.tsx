@@ -32,7 +32,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
     db
       .select({ status: schema.userJobs.status, n: count() })
       .from(schema.userJobs)
-      .where(and(eq(schema.userJobs.userId, userId), inArray(schema.userJobs.status, ["applied", "interview", "offer", "rejected"])))
+      .where(and(eq(schema.userJobs.userId, userId), inArray(schema.userJobs.status, ["applied", "responded", "interview", "offer", "accepted", "rejected"])))
       .groupBy(schema.userJobs.status),
     db.select({ method: a.method, status: a.status, n: count() }).from(a).where(eq(a.userId, userId)).groupBy(a.method, a.status),
     db
@@ -61,9 +61,9 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
 
   const f = Object.fromEntries(funnelRows.map((r) => [r.status, r.n])) as Record<string, number>;
   // Every job that reached interview/offer was applied to first.
-  const applied = (f.applied ?? 0) + (f.interview ?? 0) + (f.offer ?? 0) + (f.rejected ?? 0);
-  const interviews = (f.interview ?? 0) + (f.offer ?? 0);
-  const offers = f.offer ?? 0;
+  const applied = Object.values(f).reduce((a, n) => a + n, 0);
+  const interviews = (f.interview ?? 0) + (f.offer ?? 0) + (f.accepted ?? 0);
+  const offers = (f.offer ?? 0) + (f.accepted ?? 0);
   const methodCount = (m: string) => byMethod.filter((r) => r.method === m).reduce((s, r) => s + r.n, 0);
   const tabs = [
     { key: "all", label: "All", href: "/applications", count: byMethod.reduce((s, r) => s + r.n, 0) },

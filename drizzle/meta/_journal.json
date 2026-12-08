@@ -29,6 +29,13 @@
       "when": 1795885257935,
       "tag": "0003_jobs_checked_at",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796748000171,
+      "tag": "0004_search_fit",
+      "breakpoints": true
     }
   ]
 }

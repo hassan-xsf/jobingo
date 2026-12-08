@@ -114,3 +114,45 @@ export function ruleScore(job: ScoreJob, ctx: ScoreContext): { score: number; re
 
   return { score: Math.max(0, Math.min(100, Math.round(score))), reasons };
 }
+
+// ── hard fit: jobs a search never shows (experience level, city vs remote) ──
+
+export const EXPERIENCE = { any: "Any level", none: "No experience (fresher / intern)", junior: "Junior (1-2 years)", mid: "Mid (3-5 years)", senior: "Senior (6+ years)" } as const;
+export type Experience = keyof typeof EXPERIENCE;
+
+/** Years of experience from the profile fact ("3", "3 years", "2.5") to a level. */
+export function experienceFromYears(years: string | undefined): Experience {
+  const n = parseFloat(years ?? "");
+  if (!Number.isFinite(n)) return "any";
+  return n < 1 ? "none" : n < 3 ? "junior" : n < 6 ? "mid" : "senior";
+}
+
+const YEARS = /(?:at least|minimum(?: of)?|min\.?)?\s*(\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*\d{1,2}\s*)?\+?\s*(?:years?|yrs?)(?:'|’)?\s*(?:of\s+)?(?:[\w/+#.-]+\s+){0,4}?experience/gi;
+/** Smallest "N years ... experience" a description asks for (lenient: "5+ years of X, 2 years of Y" = 2). */
+export function yearsRequired(text: string): number | null {
+  const ns = [...text.matchAll(YEARS)].map((m) => Number(m[1])).filter((n) => n > 0 && n <= 25);
+  return ns.length ? Math.min(...ns) : null;
+}
+
+const TOP = /\b(principal|staff|director|head|vp|vice president|chief|cto|ceo)\b/i;
+const ENTRY = /\b(intern|internship|trainee|junior|jr|graduate|fresh(er)?|entry)\b/i;
+// shortcut: a bare country (or "remote") isn't narrowed further; a city or "City, Country" is. Extend the list for new regions.
+const COUNTRY = /^(pakistan|india|bangladesh|uae|united arab emirates|saudi arabia|qatar|usa|us|united states|uk|united kingdom|canada|germany|europe|remote|anywhere|worldwide)$/i;
+
+/** Why a job doesn't fit the search, or null when it does. */
+export function misfit(job: { title: string; description: string; location: string; remote: boolean }, s: { location: string; includeRemote: boolean; experience: string }): string | null {
+  const t = job.title;
+  const years = yearsRequired(job.description);
+  const senior = SENIOR.test(t) && !ENTRY.test(t);
+  if (s.experience === "none" && (senior || (years ?? 0) >= 2)) return "needs experience";
+  if (s.experience === "junior" && (senior || (years ?? 0) >= 4)) return "too senior";
+  if (s.experience === "mid" && (TOP.test(t) || /\b(intern|internship|trainee)\b/i.test(t) || (years ?? 0) >= 8)) return "wrong level";
+  if (s.experience === "senior" && ENTRY.test(t)) return "too junior";
+
+  const city = s.location.split(",")[0].trim().toLowerCase();
+  if (!city || COUNTRY.test(city)) return null;
+  if (job.remote && s.includeRemote) return null;
+  const loc = job.location.toLowerCase();
+  if (!loc.trim()) return null; // boards queried for the city often leave it blank
+  return city.split(/\s+/).every((w) => has(loc, w)) ? null : "other city";
+}

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select } from "@/components/ui/input";
 import { saveSearch } from "@/app/actions/searches";
 import { REGIONS, type Region } from "@/lib/sources/types";
+import { EXPERIENCE } from "@/lib/scoring/rules";
 
 export interface SearchValues {
   id?: number;
@@ -13,6 +14,8 @@ export interface SearchValues {
   keywords: string;
   location: string;
   remoteOnly: boolean;
+  includeRemote: boolean;
+  experience: string;
   jobType: string;
   sources: string[];
   excludeKeywords: string;
@@ -21,11 +24,11 @@ export interface SearchValues {
 }
 
 // Pakistan first: new searches start in Pakistan with the Pakistani boards ticked.
-const EMPTY: SearchValues = { name: "", keywords: "", location: "Pakistan", remoteOnly: false, jobType: "any", sources: [], excludeKeywords: "", maxAgeDays: 14, active: true };
+const EMPTY: SearchValues = { name: "", keywords: "", location: "Pakistan", remoteOnly: false, includeRemote: true, experience: "any", jobType: "any", sources: [], excludeKeywords: "", maxAgeDays: 14, active: true };
 
 const PRESETS: { label: string; v: Partial<SearchValues> }[] = [
   { label: "Software jobs (Lahore)", v: { name: "Software jobs Lahore", keywords: "software engineer, web developer, full stack developer, react developer", location: "Lahore, Pakistan", jobType: "fulltime", excludeKeywords: "senior, lead, manager" } },
-  { label: "Software jobs (Karachi)", v: { name: "Software jobs Karachi", keywords: "software engineer, web developer, full stack developer", location: "Karachi, Pakistan", jobType: "fulltime" } },
+  { label: "Software jobs (Karachi or remote)", v: { name: "Software jobs Karachi or remote", keywords: "software engineer, web developer, full stack developer", location: "Karachi", includeRemote: true, jobType: "fulltime" } },
   { label: "Software jobs (Islamabad)", v: { name: "Software jobs Islamabad", keywords: "software engineer, web developer, full stack developer", location: "Islamabad, Pakistan", jobType: "fulltime" } },
   { label: "Internships (Pakistan)", v: { name: "Internships Pakistan", keywords: "intern, internship, trainee", jobType: "internship", maxAgeDays: 21 } },
   { label: "Government jobs", v: { name: "Government jobs", keywords: "officer, assistant, computer operator, lecturer", maxAgeDays: 30 } },
@@ -33,11 +36,14 @@ const PRESETS: { label: string; v: Partial<SearchValues> }[] = [
   { label: "Remote from Pakistan", v: { name: "Remote from Pakistan", keywords: "react developer, backend engineer, full stack developer", location: "", remoteOnly: true, jobType: "fulltime" } },
 ];
 
-export function SearchForm({ sources, initial, onDone }: { sources: { id: string; name: string; kind: string; region: Region; ext: boolean }[]; initial?: SearchValues; onDone?: () => void }) {
-  const blank: SearchValues = { ...EMPTY, sources: sources.filter((s) => s.region === "pk").map((s) => s.id) };
+/** `experience`: the level from the profile's years of experience, preselected on new searches. */
+export function SearchForm({ sources, initial, onDone, experience = "any" }: { sources: { id: string; name: string; kind: string; region: Region; ext: boolean }[]; initial?: SearchValues; onDone?: () => void; experience?: string }) {
+  const blank: SearchValues = { ...EMPTY, experience, sources: sources.filter((s) => s.region === "pk").map((s) => s.id) };
   const [v, setV] = useState<SearchValues>(initial ?? blank);
   // Remount uncontrolled inputs when a preset is applied.
   const [rev, setRev] = useState(0);
+  // Unique per form: the new-search form and every row's edit form are on one page.
+  const uid = `${v.id ?? "new"}-${rev}`;
   const apply = (p: Partial<SearchValues>) => {
     // "Remote from Pakistan" spans every board; the rest stay on the Pakistani ones.
     setV({ ...blank, ...(p.remoteOnly ? { sources: [] } : {}), ...p });
@@ -57,17 +63,33 @@ export function SearchForm({ sources, initial, onDone }: { sources: { id: string
       ) : null}
       <ActionForm key={rev} action={saveSearch} className="grid gap-3 sm:grid-cols-2" resetOnSuccess={!initial} onResult={(r) => r.ok && onDone?.()}>
         {v.id ? <input type="hidden" name="id" value={v.id} /> : null}
-        <Field label="Name" htmlFor={`name-${rev}`}>
-          <Input id={`name-${rev}`} name="name" defaultValue={v.name} required maxLength={120} />
+        <Field label="Name" htmlFor={`name-${uid}`}>
+          <Input id={`name-${uid}`} name="name" defaultValue={v.name} required maxLength={120} />
         </Field>
-        <Field label="Keywords" hint="Comma = alternatives: “react developer, frontend engineer”" htmlFor={`kw-${rev}`}>
-          <Input id={`kw-${rev}`} name="keywords" defaultValue={v.keywords} required maxLength={300} />
+        <Field label="Keywords" hint="Comma = alternatives: “react developer, frontend engineer”" htmlFor={`kw-${uid}`}>
+          <Input id={`kw-${uid}`} name="keywords" defaultValue={v.keywords} required maxLength={300} />
         </Field>
-        <Field label="Location" hint="City or “Pakistan”; empty = anywhere" htmlFor={`loc-${rev}`}>
-          <Input id={`loc-${rev}`} name="location" defaultValue={v.location} maxLength={120} />
+        <Field label="Location" hint="A city (only that city) or “Pakistan” (whole country); empty = anywhere" htmlFor={`loc-${uid}`}>
+          <Input id={`loc-${uid}`} name="location" defaultValue={v.location} maxLength={120} />
         </Field>
-        <Field label="Job type" htmlFor={`jt-${rev}`}>
-          <Select id={`jt-${rev}`} name="jobType" defaultValue={v.jobType}>
+        <Field label="Remote jobs" htmlFor={`rm-${uid}`}>
+          <Select id={`rm-${uid}`} name="remote" defaultValue={v.remoteOnly ? "only" : v.includeRemote ? "include" : "exclude"}>
+            <option value="include">Location or remote</option>
+            <option value="only">Remote only</option>
+            <option value="exclude">Location only, no remote</option>
+          </Select>
+        </Field>
+        <Field label="Your experience" hint="Jobs above your level (Senior, Lead, “5+ years”) are never shown" htmlFor={`xp-${uid}`}>
+          <Select id={`xp-${uid}`} name="experience" defaultValue={v.experience}>
+            {Object.entries(EXPERIENCE).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Job type" htmlFor={`jt-${uid}`}>
+          <Select id={`jt-${uid}`} name="jobType" defaultValue={v.jobType}>
             <option value="any">Any</option>
             <option value="internship">Internship</option>
             <option value="fulltime">Full-time</option>
@@ -75,11 +97,11 @@ export function SearchForm({ sources, initial, onDone }: { sources: { id: string
             <option value="contract">Contract</option>
           </Select>
         </Field>
-        <Field label="Exclude keywords" hint="Comma separated; a job mentioning any scores 0" htmlFor={`ex-${rev}`}>
-          <Input id={`ex-${rev}`} name="excludeKeywords" defaultValue={v.excludeKeywords} maxLength={500} />
+        <Field label="Exclude keywords" hint="Comma separated; a job mentioning any scores 0" htmlFor={`ex-${uid}`}>
+          <Input id={`ex-${uid}`} name="excludeKeywords" defaultValue={v.excludeKeywords} maxLength={500} />
         </Field>
-        <Field label="Max age (days)" htmlFor={`age-${rev}`}>
-          <Input id={`age-${rev}`} name="maxAgeDays" type="number" min={1} max={90} defaultValue={v.maxAgeDays} />
+        <Field label="Max age (days)" htmlFor={`age-${uid}`}>
+          <Input id={`age-${uid}`} name="maxAgeDays" type="number" min={1} max={90} defaultValue={v.maxAgeDays} />
         </Field>
         <fieldset className="sm:col-span-2">
           <legend className="mb-1.5 text-xs font-medium text-muted">Sources (none checked = all {sources.length}; “ext” = searched by the Jobingo extension)</legend>
@@ -106,9 +128,6 @@ export function SearchForm({ sources, initial, onDone }: { sources: { id: string
           </div>
         </fieldset>
         <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
-          <label className="flex items-center gap-2 text-[13px]">
-            <Checkbox name="remoteOnly" defaultChecked={v.remoteOnly} /> Remote only
-          </label>
           <label className="flex items-center gap-2 text-[13px]">
             <Checkbox name="active" defaultChecked={v.active} /> Active (runs every 6h)
           </label>

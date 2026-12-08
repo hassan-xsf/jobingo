@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { requireUserId } from "@/lib/current-user";
-import { runSearch, seedFromIndex } from "@/lib/discover";
+import { dropMisfits, runSearch, seedFromIndex } from "@/lib/discover";
+import { EXPERIENCE, type Experience } from "@/lib/scoring/rules";
 import { SOURCES } from "@/lib/sources";
 import { fail, ok, toFailure, zodMessage, type ActionResult } from "./result";
 
@@ -14,6 +15,8 @@ const SearchInput = z.object({
   keywords: z.string().trim().min(1, "required").max(300),
   location: z.string().trim().max(120).default(""),
   remoteOnly: z.boolean(),
+  includeRemote: z.boolean(),
+  experience: z.enum(Object.keys(EXPERIENCE) as [Experience, ...Experience[]]),
   jobType: z.enum(["any", "internship", "fulltime", "parttime", "contract"]),
   sources: z.array(z.string()).transform((a) => a.filter((s) => SOURCES.some((x) => x.id === s))),
   excludeKeywords: z.string().trim().max(500).default(""),
@@ -26,7 +29,10 @@ function parse(fd: FormData) {
     name: fd.get("name"),
     keywords: fd.get("keywords"),
     location: fd.get("location") ?? "",
-    remoteOnly: fd.get("remoteOnly") === "on",
+    // "remote" select: include (city or remote) | only | exclude (the city only).
+    remoteOnly: fd.get("remote") === "only",
+    includeRemote: fd.get("remote") !== "exclude",
+    experience: fd.get("experience") ?? "any",
     jobType: fd.get("jobType") ?? "any",
     sources: fd.getAll("sources").map(String),
     excludeKeywords: fd.get("excludeKeywords") ?? "",
@@ -48,8 +54,10 @@ export async function saveSearch(_: ActionResult | null, fd: FormData): Promise<
         .where(and(eq(schema.searches.id, id), eq(schema.searches.userId, userId)))
         .returning({ id: schema.searches.id });
       if (!res.length) return fail("Search not found");
+      const dropped = await dropMisfits(userId, id);
       revalidatePath("/searches");
-      return ok("Search updated");
+      revalidatePath("/jobs");
+      return ok(dropped ? `Search updated; removed ${dropped} jobs that no longer fit` : "Search updated");
     }
     const [created] = await db.insert(schema.searches).values({ ...p.data, userId }).returning({ id: schema.searches.id });
     // Jobs Jobingo already has show up at once; the boards still run (Run now, the extension or the worker).

@@ -5,7 +5,7 @@ import { pickCv } from "@/lib/cv/pick";
 import { sharedCached } from "@/lib/shared-cache";
 import { eachLimit, type JobDef } from "@/lib/pipeline/run-job";
 import { aiRerank } from "@/lib/scoring/rerank";
-import { ruleScore } from "@/lib/scoring/rules";
+import { misfit, ruleScore } from "@/lib/scoring/rules";
 import { getSetting } from "@/lib/settings";
 import { getSource, SOURCES } from "@/lib/sources";
 import { findIndexedJobs, linkUserJobs, upsertJobs } from "@/lib/sources/store";
@@ -129,7 +129,9 @@ export async function ingestSearch(
   const upserted = await upsertJobs(fresh, opts.trusted === false ? { untrustedFrom: userId } : {});
   // Plus what Jobingo already holds from every board and every user's past runs (the partial run already got these).
   const indexed = opts.partial ? [] : await findIndexedJobs(userId, search, search.sources);
-  const newLinks = await linkUserJobs(userId, search.id, [...new Set([...upserted.map((u) => u.id), ...indexed])]);
+  // Board finds and index hits overlap (this run's finds are in the index too), so count the union once.
+  const fit = await fitting(search, [...new Set([...upserted.map((u) => u.id), ...indexed])]);
+  const newLinks = await linkUserJobs(userId, search.id, fit);
 
   const aiScored = newLinks.length ? await scoreNewJobs(userId, search, newLinks) : 0;
 
@@ -142,8 +144,7 @@ export async function ingestSearch(
     .sort((a, b) => b[1] - a[1])
     .map(([k, v]) => `${k} ${v}`);
   const fails = Object.entries(failed).map(([k, v]) => `${k} failed: ${v}`);
-  // Board finds and index hits overlap (this run's finds are in the index too), so count the union once.
-  const matched = new Set([...upserted.map((u) => u.id), ...indexed]).size;
+  const matched = fit.length;
   const summary = `${matched} matching jobs, ${newLinks.length} new${parts.length ? ` (${parts.join(", ")})` : ""}${aiScored ? `; AI scored ${aiScored}` : ""}${fails.length ? `; ${fails.join("; ")}` : ""}`.slice(0, 1000);
 
   if (opts.indexOnly) {
@@ -156,6 +157,34 @@ export async function ingestSearch(
     await db.update(schema.searches).set({ lastResult: `${base} | server: ${summary}`.slice(0, 1000) }).where(eq(schema.searches.id, search.id));
   } else await db.update(schema.searches).set({ lastRunAt: new Date(), lastResult: summary }).where(eq(schema.searches.id, search.id));
   return { found: fresh.length, newJobs: newLinks.length, bySource, failed, aiScored, summary };
+}
+
+type Fit = Pick<typeof schema.searches.$inferSelect, "location" | "includeRemote" | "experience">;
+
+/** The ids whose job fits the search's experience level and "city or remote" (the shared index keeps every job). */
+async function fitting(search: Fit, ids: number[]): Promise<number[]> {
+  if (!ids.length || (search.experience === "any" && !search.location.trim())) return ids;
+  const ok = new Set<number>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const rows = await db
+      .select({ id: schema.jobs.id, title: schema.jobs.title, description: schema.jobs.description, location: schema.jobs.location, remote: schema.jobs.remote })
+      .from(schema.jobs)
+      .where(inArray(schema.jobs.id, ids.slice(i, i + 500)));
+    for (const r of rows) if (!misfit(r, search)) ok.add(r.id);
+  }
+  return ids.filter((id) => ok.has(id));
+}
+
+/** After a search is edited: drop its untouched ("new") jobs that no longer fit. Jobs the user acted on stay. */
+export async function dropMisfits(userId: number, searchId: number): Promise<number> {
+  const search = await getSearch(userId, searchId);
+  const uj = schema.userJobs;
+  const mine = and(eq(uj.userId, userId), eq(uj.searchId, searchId), eq(uj.status, "new"));
+  const ids = (await db.select({ id: uj.jobId }).from(uj).where(mine)).map((r) => r.id);
+  const keep = new Set(await fitting(search, ids));
+  const drop = ids.filter((id) => !keep.has(id));
+  for (let i = 0; i < drop.length; i += 500) await db.delete(uj).where(and(mine, inArray(uj.jobId, drop.slice(i, i + 500))));
+  return drop.length;
 }
 
 /** Rule-score every new job (free), AI-rerank only the best few, pick a CV for the ones worth applying to. */

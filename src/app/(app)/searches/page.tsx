@@ -3,6 +3,7 @@ import Link from "next/link";
 import { db, schema } from "@/db";
 import { requireUserId } from "@/lib/current-user";
 import { SOURCES } from "@/lib/sources";
+import { EXPERIENCE, experienceFromYears, type Experience } from "@/lib/scoring/rules";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState, Expandable, PageHeader } from "@/components/ui/misc";
 import { RelativeTime } from "@/components/ui/relative-time";
@@ -14,6 +15,7 @@ export const metadata = { title: "Searches" };
 
 export default async function SearchesPage() {
   const userId = await requireUserId();
+  const [profile] = await db.select({ facts: schema.profiles.facts }).from(schema.profiles).where(eq(schema.profiles.userId, userId));
   const searches = await db.select().from(schema.searches).where(eq(schema.searches.userId, userId)).orderBy(desc(schema.searches.createdAt));
   const counts = await db
     .select({ searchId: schema.userJobs.searchId, n: count() })
@@ -31,7 +33,7 @@ export default async function SearchesPage() {
       <Card>
         <CardHeader title="New search" />
         <CardBody>
-          <SearchForm sources={sources} />
+          <SearchForm sources={sources} experience={experienceFromYears(profile?.facts.yearsExperience)} />
         </CardBody>
       </Card>
 
@@ -48,7 +50,8 @@ export default async function SearchesPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[13px] font-medium text-fg">{s.name}</span>
                       <Pill tone={s.active ? "green" : "neutral"}>{s.active ? "Active" : "Paused"}</Pill>
-                      {s.remoteOnly ? <Pill tone="teal" dot={false}>Remote</Pill> : null}
+                      {s.remoteOnly ? <Pill tone="teal" dot={false}>Remote</Pill> : s.location && s.includeRemote ? <Pill tone="teal" dot={false}>+ remote</Pill> : null}
+                      {s.experience !== "any" ? <Pill tone="violet" dot={false}>{EXPERIENCE[s.experience as Experience] ?? s.experience}</Pill> : null}
                       {s.jobType !== "any" ? <Pill tone="sky" dot={false}>{s.jobType}</Pill> : null}
                     </div>
                     <p className="mt-0.5 text-xs text-muted">
@@ -74,6 +77,8 @@ export default async function SearchesPage() {
                       keywords: s.keywords,
                       location: s.location,
                       remoteOnly: s.remoteOnly,
+                      includeRemote: s.includeRemote,
+                      experience: s.experience,
                       jobType: s.jobType,
                       sources: s.sources,
                       excludeKeywords: s.excludeKeywords,

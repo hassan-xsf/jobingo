@@ -6,7 +6,7 @@
  */
 process.env.AI_MOCK = "true";
 import assert from "node:assert/strict";
-import { like } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { chromium, expect } from "playwright/test";
 
 const { db, schema, sqlClient } = await import("@/db");
@@ -50,6 +50,73 @@ try {
   await page.waitForURL(/\/jobs\?search=\d+/);
   await expect(page.locator("tbody tr").first()).toBeVisible();
   console.log(`jobs page rows: ${await page.locator("tbody tr").count()}`);
+  const jobsUrl = page.url();
+
+  // Filter: "No senior / lead" leaves no senior titles.
+  await page.getByLabel("Seniority").selectOption("entry");
+  await page.getByRole("button", { name: "Filter" }).click();
+  await page.waitForURL(/level=entry/);
+  for (const t of await page.locator("tbody tr td:nth-child(3) a").allInnerTexts()) assert.ok(!/(senior|sr|lead|principal|staff|head|director|manager)/i.test(t), `senior row left: ${t}`);
+  console.log("filter: no senior rows with level=entry");
+  await page.goto(jobsUrl);
+
+  // Hide one row: it leaves the list, shows under Hidden, and Restore brings it back.
+  const first = page.locator("tbody tr").first();
+  const title = await first.locator("td:nth-child(3) a").innerText();
+  const id = await first.locator('input[form="bulk"][name="jobId"]').getAttribute("value");
+  const byId = page.locator("tbody tr", { has: page.locator(`input[form="bulk"][name="jobId"][value="${id}"]`) });
+  await first.getByRole("button", { name: `Hide ${title}` }).click();
+  await expect(byId).toHaveCount(0, { timeout: 15_000 });
+  await page.goto(`${jobsUrl}&status=hidden`);
+  await byId.getByRole("button", { name: `Restore ${title}` }).click();
+  await expect(byId).toHaveCount(0, { timeout: 15_000 });
+  await page.goto(jobsUrl);
+  await expect(byId).toHaveCount(1);
+  console.log("hide/restore: one row");
+
+  // Status dropdown: Applied, then "Got a response" under All applied.
+  await page.goto(jobsUrl);
+  await page.locator("tbody tr").first().getByLabel("Status").selectOption("applied");
+  await page.waitForLoadState("networkidle");
+  await page.goto(`${jobsUrl}&status=tracked`);
+  const tracked = page.locator("tbody tr").first();
+  await expect(tracked.getByLabel("Status")).toHaveValue("applied", { timeout: 15_000 });
+  await tracked.getByLabel("Status").selectOption("responded");
+  await expect.poll(async () => (await page.reload(), await page.locator("tbody tr").first().getByLabel("Status").inputValue()), { timeout: 15_000 }).toBe("responded");
+  console.log("status: applied → got a response, listed under All applied");
+
+  // Bulk hide everything on the page.
+  await page.goto(jobsUrl);
+  const pageIds = await page.locator('input[form="bulk"][name="jobId"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  await page.getByLabel("Select all jobs on this page").check();
+  await page.locator("#bulk").getByRole("button", { name: "Hide" }).click();
+  await expect(page.locator(`input[form="bulk"][name="jobId"][value="${pageIds[0]}"]`)).toHaveCount(0, { timeout: 15_000 });
+  const still = await page.locator('input[form="bulk"][name="jobId"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  assert.equal(still.filter((x) => pageIds.includes(x)).length, 0, "every ticked job hidden");
+  console.log(`bulk hide: ${pageIds.length} ticked jobs hidden`);
+
+  // Experience + city: a fresher in Karachi (or remote) never gets senior or Lahore jobs.
+  const { misfit } = await import("@/lib/scoring/rules");
+  await page.goto(`${BASE}/searches`);
+  await row.getByText("Edit").click();
+  await row.getByLabel("Location").fill("Karachi");
+  await row.locator(`select[name="remote"]`).selectOption("include");
+  await row.locator(`select[name="experience"]`).selectOption("none");
+  await row.getByRole("button", { name: "Save changes" }).click();
+  await expect(row.getByText(/Search updated/)).toBeVisible({ timeout: 30_000 });
+  const lastRun = async () => (await db.select({ at: schema.searches.lastRunAt }).from(schema.searches).where(like(schema.searches.name, name)))[0].at?.getTime();
+  const before = await lastRun();
+  await row.getByRole("button", { name: "Run now" }).click();
+  await expect.poll(lastRun, { timeout: 150_000 }).not.toBe(before);
+  const [s] = await db.select().from(schema.searches).where(like(schema.searches.name, name));
+  const linked = await db
+    .select({ title: schema.jobs.title, description: schema.jobs.description, location: schema.jobs.location, remote: schema.jobs.remote, status: schema.userJobs.status })
+    .from(schema.userJobs)
+    .innerJoin(schema.jobs, eq(schema.jobs.id, schema.userJobs.jobId))
+    .where(eq(schema.userJobs.searchId, s.id));
+  const bad = linked.filter((j) => j.status === "new" && misfit(j, s));
+  assert.equal(bad.length, 0, `misfits linked: ${bad.map((b) => `${b.title} @ ${b.location}`).join("; ")}`);
+  console.log(`fresher in Karachi or remote: ${linked.filter((j) => j.status === "new").length} new jobs, all fit (${s.experience}, ${s.location}, +remote ${s.includeRemote})`);
 
   await page.goto(`${BASE}/searches`);
   await row.getByRole("button", { name: "Delete" }).click();

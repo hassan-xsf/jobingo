@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { ruleScore, type ScoreContext } from "./rules";
+import { experienceFromYears, misfit, ruleScore, yearsRequired, type ScoreContext } from "./rules";
 
 const day = 86_400_000;
 const ctx: ScoreContext = {
@@ -52,4 +52,25 @@ const js = ruleScore(
   { profileSkills: ["java"], cvKeywords: [], search: { keywords: "engineer", location: "", remoteOnly: false, jobType: "any", excludeKeywords: "" } },
 );
 assert.ok(!js.reasons.some((r) => r.startsWith("skills")), "java must not match javascript");
+
+// Hard fit: experience level and "city or remote".
+assert.equal(yearsRequired("We need 5+ years of professional experience and 2 years experience with React"), 2);
+assert.equal(yearsRequired("3-5 yrs of backend development experience"), 3);
+assert.equal(yearsRequired("Fresh graduates welcome"), null);
+const job = (title: string, description = "", location = "Karachi, Pakistan", remote = false) => ({ title, description, location, remote });
+const fresher = { location: "Karachi", includeRemote: true, experience: "none" };
+assert.equal(misfit(job("Senior Software Engineer"), fresher), "needs experience");
+assert.equal(misfit(job("Software Engineer", "Minimum 3 years of experience"), fresher), "needs experience");
+assert.equal(misfit(job("Junior Software Engineer"), fresher), null);
+assert.equal(misfit(job("Lead Trainee Program"), fresher), null); // entry word wins over "lead"
+assert.equal(misfit(job("Software Engineer", "", "Lahore, Pakistan"), fresher), "other city");
+assert.equal(misfit(job("Software Engineer", "", "Remote", true), fresher), null);
+assert.equal(misfit(job("Software Engineer", "", "Remote", true), { ...fresher, includeRemote: false }), "other city");
+assert.equal(misfit(job("Software Engineer", "", "Lahore"), { ...fresher, location: "Pakistan" }), null); // a country isn't narrowed
+assert.equal(misfit(job("Software Engineer", "", ""), fresher), null);
+assert.equal(misfit(job("Software Intern"), { ...fresher, experience: "senior" }), "too junior");
+assert.equal(misfit(job("Head of Engineering"), { ...fresher, experience: "mid" }), "wrong level");
+assert.equal(experienceFromYears("0"), "none");
+assert.equal(experienceFromYears("2 years"), "junior");
+assert.equal(experienceFromYears(""), "any");
 console.log("rules.check ok", { good: good.score, senior: senior.score, onsite: onsite.score, unrelated: unrelated.score, ft: ft.score });

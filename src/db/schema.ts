@@ -135,6 +135,10 @@ export const searches = pgTable("searches", {
   keywords: text().notNull(),
   location: text().notNull().default(""),
   remoteOnly: boolean().notNull().default(false),
+  /** With a location: also keep remote jobs from anywhere ("Karachi or remote"). */
+  includeRemote: boolean().notNull().default(true),
+  /** any | none | junior | mid | senior: drops jobs above (or below) the user's experience. */
+  experience: text().notNull().default("any"),
   /** any | internship | fulltime | parttime | contract */
   jobType: text().notNull().default("any"),
   /** Source ids from src/lib/sources (empty = all). */

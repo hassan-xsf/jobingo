@@ -1,20 +1,22 @@
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import Link from "next/link";
-import { Briefcase } from "lucide-react";
+import { Briefcase, EyeOff, Undo2 } from "lucide-react";
 import { db, schema } from "@/db";
 import { requireUserId } from "@/lib/current-user";
-import { jobFilter, STATUSES, type JobParams } from "@/lib/jobs-filter";
+import { JOB_TYPES, jobFilter, STATUSES, type JobParams } from "@/lib/jobs-filter";
+import { statusLabel, TRACKED } from "@/lib/statuses";
+import { bulkJobStatus } from "@/app/actions/jobs";
 import { SOURCES } from "@/lib/sources";
 import { Card } from "@/components/ui/card";
 import { buttonClass } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Checkbox, Input, Select } from "@/components/ui/input";
 import { EmptyState, LinkTabs, PageHeader, TableWrap } from "@/components/ui/misc";
 import { Pagination } from "@/components/ui/pagination";
 import { RelativeTime } from "@/components/ui/relative-time";
-import { StatusPill } from "@/components/ui/status-pill";
 import { STATUS_TONE } from "@/components/tones";
 import { ApplyAllButton } from "./apply-all-button";
 import { ApplyButton } from "./apply-button";
+import { SelectAll, StatusSelect } from "./row-controls";
 import { ScoreBadge } from "./score-badge";
 
 export const metadata = { title: "Jobs" };
@@ -62,7 +64,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
 
   const byStatus = new Map(tabCounts.map((t) => [t.status, t.n]));
   const all = tabCounts.reduce((a, t) => a + t.n, 0);
-  const keep = { min: sp.min, source: sp.source, search: sp.search, q: sp.q };
+  const keep = { min: sp.min, source: sp.source, search: sp.search, q: sp.q, remote: sp.remote, type: sp.type, days: sp.days, level: sp.level };
   const href = (s: string) => {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries({ ...keep, status: s === "active" ? undefined : s })) if (v) qs.set(k, v);
@@ -70,7 +72,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   };
   const tabs = [
     { key: "active", label: "Active", href: href("active"), count: all - (byStatus.get("hidden") ?? 0) - (byStatus.get("rejected") ?? 0) },
-    ...STATUSES.map((s) => ({ key: s, label: s === "attention" ? "Needs attention" : s[0].toUpperCase() + s.slice(1), href: href(s), count: byStatus.get(s) ?? 0, tone: STATUS_TONE[s] })),
+    { key: "tracked", label: "All applied", href: href("tracked"), count: TRACKED.reduce((a, s) => a + (byStatus.get(s) ?? 0), 0) },
+    ...STATUSES.map((s) => ({ key: s, label: statusLabel(s), href: href(s), count: byStatus.get(s) ?? 0, tone: STATUS_TONE[s] })),
     { key: "all", label: "All", href: href("all"), count: all },
   ];
 
@@ -116,9 +119,51 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
             </option>
           ))}
         </Select>
+        <Select name="remote" defaultValue={sp.remote ?? ""} aria-label="Remote" className="w-32">
+          <option value="">Remote + on-site</option>
+          <option value="remote">Remote only</option>
+          <option value="onsite">On-site only</option>
+        </Select>
+        <Select name="type" defaultValue={sp.type ?? ""} aria-label="Job type" className="w-32">
+          <option value="">Any type</option>
+          {JOB_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {t === "fulltime" ? "Full-time" : t === "parttime" ? "Part-time" : t[0].toUpperCase() + t.slice(1)}
+            </option>
+          ))}
+        </Select>
+        <Select name="days" defaultValue={sp.days ?? ""} aria-label="Posted within" className="w-32">
+          <option value="">Any date</option>
+          {[1, 3, 7, 14, 30].map((d) => (
+            <option key={d} value={d}>
+              Last {d === 1 ? "24h" : `${d} days`}
+            </option>
+          ))}
+        </Select>
+        <Select name="level" defaultValue={sp.level ?? ""} aria-label="Seniority" className="w-36">
+          <option value="">Any level</option>
+          <option value="entry">No senior / lead</option>
+          <option value="senior">Senior / lead only</option>
+        </Select>
         <button type="submit" className={buttonClass("secondary", "md")}>
           Filter
         </button>
+        <Link href={href(status)} className={buttonClass("ghost", "md")}>
+          Clear
+        </Link>
+      </form>
+      {/* Row checkboxes and hide buttons sit in the table; they join this form through form="bulk". */}
+      <form id="bulk" action={bulkJobStatus} className="flex flex-wrap items-center gap-2 text-xs text-muted">
+        <span>Ticked jobs:</span>
+        {status === "hidden" ? (
+          <button type="submit" name="to" value="new" className={buttonClass("secondary", "xs")}>
+            <Undo2 /> Restore
+          </button>
+        ) : (
+          <button type="submit" name="to" value="hidden" className={buttonClass("secondary", "xs")} title="Hidden jobs leave this list and Auto apply all skips them">
+            <EyeOff /> Hide
+          </button>
+        )}
       </form>
 
       <Card>
@@ -130,7 +175,10 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
               <table className="w-full text-[13px]">
                 <thead className="border-b border-border text-left text-2xs uppercase tracking-wider text-subtle">
                   <tr>
-                    <th className="px-4 py-2 font-medium">Score</th>
+                    <th className="w-8 py-2 pl-4">
+                      <SelectAll />
+                    </th>
+                    <th className="px-2 py-2 font-medium">Score</th>
                     <th className="px-2 py-2 font-medium">Job</th>
                     <th className="px-2 py-2 font-medium">Location</th>
                     <th className="px-2 py-2 font-medium">Source</th>
@@ -142,7 +190,10 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                 <tbody className="divide-y divide-border">
                   {rows.map((r) => (
                     <tr key={r.jobId} className="hover:bg-surface-2">
-                      <td className="px-4 py-2">
+                      <td className="py-2 pl-4">
+                        <Checkbox form="bulk" name="jobId" value={r.jobId} aria-label={`Select ${r.title}`} />
+                      </td>
+                      <td className="px-2 py-2">
                         <ScoreBadge score={r.score} aiScore={r.aiScore} title={r.aiReason ?? undefined} />
                       </td>
                       <td className="max-w-md px-2 py-2">
@@ -165,9 +216,24 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                         <RelativeTime value={r.postedAt ?? r.firstSeenAt} />
                       </td>
                       <td className="px-4 py-2">
-                        <StatusPill status={r.status} />
+                        <StatusSelect jobId={r.jobId} status={r.status} />
                       </td>
-                      <td className="px-4 py-2 text-right">{r.closed ? null : <ApplyButton jobId={r.jobId} url={r.applyUrl} />}</td>
+                      <td className="px-4 py-2">
+                        <div className="flex items-center justify-end gap-1">
+                          {r.closed ? null : <ApplyButton jobId={r.jobId} url={r.applyUrl} />}
+                          <button
+                            type="submit"
+                            form="bulk"
+                            name="one"
+                            value={`${r.jobId}:${r.status === "hidden" ? "new" : "hidden"}`}
+                            className={buttonClass("ghost", "xs")}
+                            title={r.status === "hidden" ? "Restore this job" : "Hide this job: it leaves the list and Auto apply all skips it"}
+                            aria-label={r.status === "hidden" ? `Restore ${r.title}` : `Hide ${r.title}`}
+                          >
+                            {r.status === "hidden" ? <Undo2 /> : <EyeOff />}
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

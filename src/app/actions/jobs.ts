@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
@@ -8,13 +8,13 @@ import { db, schema } from "@/db";
 import { autoApply } from "@/lib/apply/auto";
 import { findContactsForJob } from "@/lib/contacts";
 import { requireUserId } from "@/lib/current-user";
-import { jobFilter, type JobParams } from "@/lib/jobs-filter";
+import { jobFilter, STATUSES, type JobParams } from "@/lib/jobs-filter";
 import { linkUserJobs } from "@/lib/sources/store";
 import { draftEmailForJob } from "@/lib/email/compose";
 import { coldEmailOff } from "./cold-email";
 import { fail, ok, toFailure, type ActionResult } from "./result";
 
-const Status = z.enum(["new", "saved", "applying", "attention", "applied", "interview", "offer", "rejected", "hidden"]);
+const Status = z.enum(STATUSES);
 
 async function ownedJobId(fd: FormData): Promise<{ userId: number; jobId: number } | null> {
   const userId = await requireUserId();
@@ -165,4 +165,23 @@ export async function applyAllQueue(sp: JobParams): Promise<{ jobId: number; url
     .where(and(...base, statusCond, eq(j.closed, false), sql`${uj.status} in ('new','saved','applying')`))
     .orderBy(desc(effective), desc(sql`coalesce(${j.postedAt}, ${j.firstSeenAt})`))
     .limit(APPLY_ALL_MAX);
+}
+
+/**
+ * Jobs page bulk bar: hide (or restore) the ticked jobs, or the one row whose button was pressed.
+ * Hidden jobs leave every tab but Hidden, and Auto apply all never picks them.
+ */
+export async function bulkJobStatus(fd: FormData): Promise<void> {
+  const userId = await requireUserId();
+  // A row's own button sends "one" = "<jobId>:<status>"; the bar's buttons send "to" with the ticked jobIds.
+  const [oneId, oneTo] = String(fd.get("one") ?? "").split(":");
+  const status = Status.safeParse(oneId ? oneTo : fd.get("to"));
+  if (!status.success) return;
+  const ids = (oneId ? [oneId] : fd.getAll("jobId")).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 500);
+  if (!ids.length) return;
+  await db
+    .update(schema.userJobs)
+    .set({ status: status.data, updatedAt: new Date() })
+    .where(and(eq(schema.userJobs.userId, userId), inArray(schema.userJobs.jobId, ids)));
+  revalidatePath("/jobs");
 }
