@@ -29,6 +29,7 @@ const routes = {
   "POST /api/ext/answer": (u: number, b: unknown) => import("@/lib/ext/api").then(async (m) => ({ answers: await m.answerQuestions(u, m.answerInput.parse(b)) })),
   "POST /api/ext/answers": (u: number, b: unknown) => import("@/lib/ext/api").then(async (m) => ({ saved: await m.saveUserAnswers(u, m.answersInput.parse(b).pairs) })),
   "POST /api/ext/applications": (u: number, b: unknown) => import("@/lib/ext/api").then((m) => m.recordApplication(u, m.applicationInput.parse(b))),
+  "POST /api/ext/queue-result": (u: number, b: unknown) => import("@/lib/ext/api").then((m) => m.recordQueueResult(u, m.queueResultInput.parse(b))),
   "GET /api/ext/queue": (u: number) => import("@/lib/ext/api").then((m) => m.applyQueue(u, 20)),
   "GET /api/ext/discover": (u: number) => import("@/lib/ext/api").then((m) => m.discoverTasks(u, true)),
   "POST /api/ext/discover": (u: number, b: unknown) => import("@/lib/ext/api").then((m) => m.ingestDiscovery(u, m.discoverInput.parse(b))),
@@ -172,6 +173,22 @@ try {
   const kAnswer = (await db.select().from(schema.answers).where(eq(schema.answers.userId, userId))).find((a) => a.question.startsWith("Years of Kubernetes"));
   assert.equal(kAnswer?.answer, "7");
   console.log("apply all: asked the new question, then submitted and learned it");
+
+  // A multi-step form is skipped at once and parked under "Needs attention" with the reason; the job that was submitted is "applied".
+  const [mJob] = await upsertJobs([{ source: "e2e", url: `${site}/fixture.html?multi=1&j=${Date.now()}`, title: "Multi Step Engineer", company: "E2E Multi Co" }]);
+  await linkUserJobs(userId, null, [mJob.id]);
+  const multiTab = ctx.waitForEvent("page", (p) => p.url().includes("multi=1"));
+  await popup.evaluate((j) => chrome.runtime.sendMessage({ type: "applyAll", jobs: j }), [{ jobId: mJob.id, url: `${site}/fixture.html?multi=1` }]);
+  const t4 = await multiTab;
+  await t4.waitForEvent("close", { timeout: 30_000 });
+  const mine = (id: number) => db.select().from(schema.userJobs).where(and(eq(schema.userJobs.userId, userId), eq(schema.userJobs.jobId, id))).then((r) => r[0]);
+  for (let i = 0; i < 50 && (await mine(mJob.id)).status === "new"; i++) await new Promise((r) => setTimeout(r, 200)); // the report races the tab closing
+  const mRow = await mine(mJob.id);
+  assert.equal(mRow.status, "attention");
+  assert.match(mRow.notes, /multi-step/);
+  assert.equal((await mine(qJob.id)).status, "applied");
+  await db.delete(schema.jobs).where(eq(schema.jobs.id, mJob.id));
+  console.log("apply all: multi-step form skipped to Needs attention, submitted job marked applied");
 
   // â”€â”€ discovery: popup "Find jobs now" fetches the search from this browser and posts the jobs back â”€â”€
   const [search] = await db.insert(schema.searches).values({ userId, name: "e2e", keywords: "software engineer", remoteOnly: true, sources: ["remotive", "linkedin", "himalayas"] }).returning();

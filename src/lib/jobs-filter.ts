@@ -1,7 +1,7 @@
 import { eq, gte, ilike, or, sql, type SQL } from "drizzle-orm";
 import { schema } from "@/db";
 
-export const STATUSES = ["new", "saved", "applying", "applied", "interview", "offer", "rejected", "hidden"] as const;
+export const STATUSES = ["new", "saved", "applying", "attention", "applied", "interview", "offer", "rejected", "hidden"] as const;
 export type JobParams = { status?: string; min?: string; source?: string; search?: string; q?: string; page?: string };
 
 /** The Jobs page filter, shared with "Auto apply all" so both act on exactly the same set of jobs. */

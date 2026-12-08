@@ -45,6 +45,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         aiScore: uj.aiScore,
         aiReason: uj.aiReason,
         status: uj.status,
+        notes: uj.notes,
         closed: j.closed,
         applyUrl: sql<string>`coalesce(nullif(${j.applyUrl}, ''), ${j.url})`,
       })
@@ -69,7 +70,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   };
   const tabs = [
     { key: "active", label: "Active", href: href("active"), count: all - (byStatus.get("hidden") ?? 0) - (byStatus.get("rejected") ?? 0) },
-    ...STATUSES.map((s) => ({ key: s, label: s[0].toUpperCase() + s.slice(1), href: href(s), count: byStatus.get(s) ?? 0, tone: STATUS_TONE[s] })),
+    ...STATUSES.map((s) => ({ key: s, label: s === "attention" ? "Needs attention" : s[0].toUpperCase() + s.slice(1), href: href(s), count: byStatus.get(s) ?? 0, tone: STATUS_TONE[s] })),
     { key: "all", label: "All", href: href("all"), count: all },
   ];
 
@@ -153,6 +154,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                           {r.jobType !== "unknown" ? ` · ${r.jobType}` : ""}
                           {r.closed ? <span className="text-tone-red"> · closed</span> : null}
                         </div>
+                        {r.status === "attention" && r.notes ? <div className="mt-0.5 whitespace-pre-line text-xs text-tone-amber">{r.notes}</div> : null}
                       </td>
                       <td className="px-2 py-2 text-xs text-muted">
                         {r.location || "—"}

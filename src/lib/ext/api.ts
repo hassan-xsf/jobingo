@@ -173,6 +173,29 @@ export async function recordApplication(userId: number, input: z.infer<typeof ap
   return { id: app.id, jobId: job?.id ?? null };
 }
 
+export const queueResultInput = z.object({
+  jobId: z.number().int().positive(),
+  outcome: z.enum(["applied", "attention"]),
+  reason: z.string().max(300).default(""),
+});
+
+/** What Auto apply all did with a job: applied, or parked under "Needs attention" with the reason. Only the user's own, still-open jobs change. */
+export async function recordQueueResult(userId: number, input: z.infer<typeof queueResultInput>) {
+  const uj = schema.userJobs;
+  const mine = and(eq(uj.userId, userId), eq(uj.jobId, input.jobId));
+  if (input.outcome === "applied") {
+    await db.update(uj).set({ status: "applied", appliedAt: new Date(), updatedAt: new Date() }).where(and(mine, sql`${uj.status} in ('new','saved','applying','attention')`));
+  } else {
+    const note = `Auto apply: ${input.reason || "needs you"}`;
+    await db
+      .update(uj)
+      .set({ status: "attention", notes: sql`case when ${uj.notes} = '' then ${note} else ${uj.notes} || E'
+' || ${note} end`, updatedAt: new Date() })
+      .where(and(mine, sql`${uj.status} in ('new','saved','applying')`));
+  }
+  return { ok: true };
+}
+
 /**
  * Top matches the user hasn't applied to, for the extension to open and fill in the user's own browser
  * (no server browser load, and it looks like a real person because it is one).

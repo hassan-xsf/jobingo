@@ -140,6 +140,7 @@ async function autoDone(tabId?: number, reason?: string) {
   q.done = true;
   if (reason) (q.skipped ??= []).push({ jobId: q.cur!, reason });
   await chrome.storage.local.set({ applyQueue: q });
+  if (q.cur) void api("queue-result", "POST", { jobId: q.cur, outcome: reason ? "attention" : "applied", reason: reason ?? "" });
   setTimeout(() => void chrome.tabs.remove(tabId).catch(() => {}), reason ? 0 : 3000);
   return { ok: true };
 }

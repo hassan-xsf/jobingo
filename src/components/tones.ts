@@ -19,6 +19,7 @@ export const STATUS_TONE: Record<string, Tone> = {
   new: "sky",
   saved: "teal",
   applying: "amber",
+  attention: "amber",
   applied: "indigo",
   interview: "violet",
   offer: "green",

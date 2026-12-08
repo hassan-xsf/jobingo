@@ -5,7 +5,7 @@ import { jobKey, samePlace } from "@/lib/sources/normalize";
 import type { JobDef } from "./run-job";
 
 /** Statuses a user acted on: those jobs are kept forever, whatever their age. */
-const KEEP = ["saved", "applying", "applied", "interview", "offer", "rejected"];
+const KEEP = ["saved", "applying", "attention", "applied", "interview", "offer", "rejected"];
 
 /**
  * Nightly cleanup so the DB stays small on a free VPS:

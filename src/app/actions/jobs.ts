@@ -14,7 +14,7 @@ import { draftEmailForJob } from "@/lib/email/compose";
 import { coldEmailOff } from "./cold-email";
 import { fail, ok, toFailure, type ActionResult } from "./result";
 
-const Status = z.enum(["new", "saved", "applying", "applied", "interview", "offer", "rejected", "hidden"]);
+const Status = z.enum(["new", "saved", "applying", "attention", "applied", "interview", "offer", "rejected", "hidden"]);
 
 async function ownedJobId(fd: FormData): Promise<{ userId: number; jobId: number } | null> {
   const userId = await requireUserId();

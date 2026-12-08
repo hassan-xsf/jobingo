@@ -24,9 +24,11 @@
       <label for="react">Full name (controlled)</label><input id="react" />
       <label for="untouched">Preferred name</label><input id="untouched" value="already typed" />
       <div id="extra"></div>
+      <button id="next" type="button" hidden>Next</button>
       <button id="submit" type="submit">Submit application</button>
     </form>
     <script>
+      if (location.search.includes("multi=1")) { document.getElementById("next").hidden = false; document.getElementById("submit").hidden = true; }
       if (location.search.includes("ask=1")) document.getElementById("extra").innerHTML = '<label for="k8s">Years of Kubernetes experience *</label><input id="k8s" required />';
       // Mimics React: an instance-level value property that records writes, and only "input" events count.
       const el = document.getElementById("react");

@@ -536,6 +536,7 @@ async function autoTick() {
     else banner("looking for the application form");
     return;
   }
+  if (!findBtn(FINAL) && findBtn(NEXT)) return finish("multi-step application"); // several steps are left to the person
   const fresh = fields.filter((f) => isEmpty(f) && !tried.has(f.label));
   if (fresh.length) {
     banner("filling");
@@ -552,15 +553,12 @@ async function autoTick() {
   }
   if (now - lastAct < 3000) return;
   const fin = findBtn(FINAL);
-  const btn = fin ?? findBtn(NEXT);
-  if (btn) {
+  if (fin) {
     lastAct = now;
-    if (fin) {
-      pending = snapshot();
-      pendingAt = now;
-    }
-    banner(fin ? "submitting" : "next step");
-    btn.click();
+    pending = snapshot();
+    pendingAt = now;
+    banner("submitting");
+    fin.click();
   } else if (now - lastAct > 60_000 && now - startedAt > 60_000) finish("no submit button found");
 }
 
