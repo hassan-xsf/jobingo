@@ -19,7 +19,7 @@ export function ApplyAllButton({ params }: { params: JobParams }) {
   if (ext.queue)
     return (
       <Button variant="danger" size="sm" onClick={ext.stopApply}>
-        <Square /> Stop ({ext.queue.total - ext.queue.left}/{ext.queue.total})
+        <Square /> Stop ({ext.queue.total - ext.queue.left}/{ext.queue.total}{ext.queue.skipped ? ` · ${ext.queue.skipped} skipped` : ""})
       </Button>
     );
 
@@ -42,9 +42,9 @@ export function ApplyAllButton({ params }: { params: JobParams }) {
         {jobs?.length ? (
           <div className="space-y-3 text-[13px]">
             <p>
-              Opens <b>{jobs.length}</b> job{jobs.length === 1 ? "" : "s"} one at a time (max 100) and fills each form. When you submit or close a tab, the next one opens. Jobs already applied, rejected, hidden or closed are skipped.
+              Opens <b>{jobs.length}</b> job{jobs.length === 1 ? "" : "s"} one at a time (max 100). Each one is opened, filled, <b>submitted</b> and closed on its own, then the next opens. Jobs already applied, rejected, hidden or closed are skipped.
             </p>
-            <p className="text-xs text-muted">You still click Submit on each one. Click Stop at any time.</p>
+            <p className="text-xs text-muted">Answers come from your profile and answer bank only, no AI guesses. If a form asks something new, it stops on that tab and asks you; your answer is saved for next time. Skip or Stop at any time.</p>
             <div className="flex justify-end gap-2">
               <Button variant="secondary" size="md" onClick={() => dialog.current?.close()}>
                 Cancel

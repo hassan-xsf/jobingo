@@ -93,6 +93,10 @@ interface ApplyQueue {
   jobs: { jobId: number; url: string }[];
   total: number;
   tabId?: number;
+  /** Job open in tabId, and whether its tab has finished (submitted or skipped) and is about to close. */
+  cur?: number;
+  done?: boolean;
+  skipped?: { jobId: number; reason: string }[];
 }
 const getQueue = async () => ((await chrome.storage.local.get("applyQueue")) as { applyQueue?: ApplyQueue }).applyQueue;
 
@@ -103,6 +107,8 @@ async function nextApply() {
   if (!job) return void (await chrome.storage.local.remove("applyQueue"));
   const tab = await chrome.tabs.create({ url: job.url, active: true });
   q.tabId = tab.id;
+  q.cur = job.jobId;
+  delete q.done;
   await chrome.storage.local.set({ applyQueue: q });
   const { fillTabs = {} } = (await chrome.storage.session.get("fillTabs")) as { fillTabs?: Record<string, number> };
   fillTabs[tab.id] = job.jobId;
@@ -121,9 +127,20 @@ chrome.tabs.onRemoved.addListener(async (tabId: number) => {
   if ((await getQueue())?.tabId === tabId) await nextApply();
 });
 
-/** A form in the queue's current tab was submitted: leave the confirmation on screen a moment, then close it, which opens the next job. */
-async function submitted(tabId?: number) {
-  if (tabId && (await getQueue())?.tabId === tabId) setTimeout(() => void chrome.tabs.remove(tabId).catch(() => {}), 6000);
+/** Is this the queue's open tab? Its content script then drives the form on its own. */
+const autoMode = async (tabId?: number) => {
+  const q = await getQueue();
+  return { ok: true, auto: !!q && !!tabId && q.tabId === tabId && !q.done };
+};
+
+/** The queue's tab was submitted (leave the confirmation up a moment) or given up on (close now); closing it opens the next job. */
+async function autoDone(tabId?: number, reason?: string) {
+  const q = await getQueue();
+  if (!q || !tabId || q.tabId !== tabId || q.done) return { ok: true };
+  q.done = true;
+  if (reason) (q.skipped ??= []).push({ jobId: q.cur!, reason });
+  await chrome.storage.local.set({ applyQueue: q });
+  setTimeout(() => void chrome.tabs.remove(tabId).catch(() => {}), reason ? 0 : 3000);
   return { ok: true };
 }
 
@@ -136,7 +153,7 @@ chrome.tabs.onUpdated.addListener(async (tabId: number, info: { status?: string 
   setTimeout(() => void fillTab(tabId), 1500); // SPA forms (Ashby, Lever) render after load
 });
 
-chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method?: string; body?: unknown; id?: number; n?: number; searchId?: number; url?: string; jobId?: number; jobs?: { jobId: number; url: string }[] }, sender: { tab?: { id: number } }, reply: (r: unknown) => void) => {
+chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method?: string; body?: unknown; id?: number; n?: number; searchId?: number; url?: string; jobId?: number; jobs?: { jobId: number; url: string }[]; reason?: string }, sender: { tab?: { id: number } }, reply: (r: unknown) => void) => {
   const p =
     msg.type === "api"
       ? api(msg.path!, msg.method, msg.body)
@@ -146,8 +163,10 @@ chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method
           ? startApplyAll(msg.jobs ?? [])
           : msg.type === "applyStop"
             ? chrome.storage.local.remove("applyQueue").then(() => ({ ok: true }))
-            : msg.type === "submitted"
-              ? submitted(sender.tab?.id)
+            : msg.type === "submitted" || msg.type === "autoDone"
+              ? autoDone(sender.tab?.id, msg.reason)
+              : msg.type === "autoMode"
+              ? autoMode(sender.tab?.id)
               : msg.type === "cv"
         ? cv(msg.id!)
         : msg.type === "queue"

@@ -155,18 +155,25 @@ try {
   await t1.close();
   const t2 = await second;
   await t2.waitForFunction(() => (document.getElementById("email") as HTMLInputElement | null)?.value === "ada@example.dev", null, { timeout: 20_000 });
-  await t2.waitForFunction(() => (document.getElementById("why") as HTMLTextAreaElement | null)?.value === "mock answer", null, { timeout: 20_000 }); // last step of the fill
-  await t2.waitForTimeout(500);
-  const closed = t2.waitForEvent("close", { timeout: 20_000 });
-  await t2.click("#submit");
-  await closed;
+  await t2.waitForEvent("close", { timeout: 30_000 }); // fills, submits and closes on its own
   for (let i = 0; i < 50 && Object.keys(await sw.evaluate(() => chrome.storage.local.get("applyQueue"))).length; i++) await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(await sw.evaluate(() => chrome.storage.local.get("applyQueue")), {}, "queue cleared after the last job");
-  console.log("apply all: opened jobs one by one, closed tab skipped, submit moved on");
+  console.log("apply all: opened jobs one by one, closed tab skipped, submitted on its own and moved on");
+
+  // A question the bank has never seen: it stops and asks, then carries on with the answer and learns it.
+  const askTab = ctx.waitForEvent("page", (p) => p.url().includes("ask=1"));
+  await popup.evaluate((j) => chrome.runtime.sendMessage({ type: "applyAll", jobs: j }), [{ jobId: qJob.id, url: `${site}/fixture.html?ask=1` }]);
+  const t3 = await askTab;
+  await t3.locator("#jobingo-auto").filter({ hasText: /needs your answer.*Kubernetes/ }).waitFor({ timeout: 30_000 });
+  assert.equal(await t3.evaluate(() => document.title), "Fixture application", "not submitted while a question is unanswered");
+  const closed3 = t3.waitForEvent("close", { timeout: 30_000 });
+  await t3.fill("#k8s", "7");
+  await closed3;
+  const kAnswer = (await db.select().from(schema.answers).where(eq(schema.answers.userId, userId))).find((a) => a.question.startsWith("Years of Kubernetes"));
+  assert.equal(kAnswer?.answer, "7");
+  console.log("apply all: asked the new question, then submitted and learned it");
 
   // â”€â”€ discovery: popup "Find jobs now" fetches the search from this browser and posts the jobs back â”€â”€
-  assert.ok(await sw.evaluate(() => chrome.alarms.get("discover")), "5-minute discovery alarm registered");
-  await sw.evaluate(() => chrome.alarms.clear("discover")); // so it can't race the click below
   const [search] = await db.insert(schema.searches).values({ userId, name: "e2e", keywords: "software engineer", remoteOnly: true, sources: ["remotive", "linkedin", "himalayas"] }).returning();
   // Pakistan: Bayt blocks server fetches but serves a real browser; Indeed goes to pk.indeed.com.
   const [pk] = await db.insert(schema.searches).values({ userId, name: "e2e-pk", keywords: "software engineer", location: "Lahore", sources: ["bayt", "indeed"] }).returning();

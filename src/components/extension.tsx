@@ -30,7 +30,7 @@ interface Ext {
   /** Open an apply page in a new tab; the extension fills the form there on its own. */
   apply(jobId: number, url: string): void;
   /** Auto-apply queue run by the extension, one job at a time. Null when idle. */
-  queue: { left: number; total: number } | null;
+  queue: { left: number; total: number; skipped: number } | null;
   applyAll(jobs: { jobId: number; url: string }[]): void;
   stopApply(): void;
 }
@@ -38,7 +38,7 @@ interface Ext {
 const Ctx = createContext<Ext>({ status: "checking", version: null, progress: null, run: async () => "No extension", apply: () => {}, queue: null, applyAll: () => {}, stopApply: () => {} });
 export const useExtension = () => useContext(Ctx);
 
-type Queue = { running: boolean; left: number; total: number };
+type Queue = { running: boolean; left: number; total: number; skipped: number };
 type FromExt = { jobingo: "ext"; type: "hello"; version: string; signedIn: boolean; queue?: Queue } | ({ jobingo: "ext"; type: "queue" } & Queue) | ({ jobingo: "ext"; type: "progress" } & ExtProgress) | { jobingo: "ext"; type: "done"; id: string; text: string };
 
 export function ExtensionProvider({ children }: { children: ReactNode }) {

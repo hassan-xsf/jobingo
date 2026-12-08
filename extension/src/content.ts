@@ -348,7 +348,7 @@ export async function fillPage(): Promise<string> {
       const r = await api<{ answers: Record<string, string> }>("answer", "POST", {
         questions: unknown.slice(0, 60).map((f) => ({ question: f.label, type: f.kind, options: f.options.length ? f.options : undefined })),
         job,
-        noAi: !settings.useAi,
+        noAi: !settings.useAi || auto, // auto apply submits unseen, so it asks the person instead of guessing
       });
       const answers = r?.ok ? r.data.answers : {};
       for (const f of unknown) {
@@ -401,18 +401,15 @@ function currentValue(f: Field): string {
 
 let reported = false;
 
-function onSubmit() {
-  if (!filledOnce || reported) return;
-  reported = true;
-  void chrome.runtime.sendMessage({ type: "submitted" });
+/** Reads the form now (it disappears once sent) and returns the function that learns the answers and records the application. */
+function snapshot() {
   const fields = collectFields();
   const pairs = fields
     .filter((f) => f.label && f.kind !== "file" && !(f.key && PROFILE_KEYS.has(f.key)))
     .map((f) => ({ question: f.label, answer: currentValue(f) }))
     .filter((p) => p.answer);
-  if (pairs.length) void api("answers", "POST", { pairs: pairs.slice(0, 100) });
   const job = jobContext();
-  void api("applications", "POST", {
+  const body = {
     url: location.href,
     title: job.title.slice(0, 300),
     company: job.company.slice(0, 200),
@@ -422,7 +419,18 @@ function onSubmit() {
       .filter((f) => f.kind !== "file")
       .map((f) => ({ label: f.label.slice(0, 500), value: currentValue(f).slice(0, 5000), source: f.key && PROFILE_KEYS.has(f.key) ? "profile" : "bank" }))
       .slice(0, 200),
-  });
+  };
+  return () => {
+    if (pairs.length) void api("answers", "POST", { pairs: pairs.slice(0, 100) });
+    void api("applications", "POST", body);
+  };
+}
+
+function onSubmit() {
+  if (auto || !filledOnce || reported) return;
+  reported = true;
+  void chrome.runtime.sendMessage({ type: "submitted" });
+  snapshot()();
 }
 
 document.addEventListener("submit", onSubmit, true);
@@ -434,6 +442,133 @@ document.addEventListener(
   },
   true,
 );
+
+// ── auto apply: this tab was opened by "Auto apply all", so drive it to the end (fill, submit, report) ───
+// Questions the answer bank doesn't know are never guessed: the person is asked in the banner, and what they type is learned.
+
+let auto = false;
+let done = false;
+let inForm = false;
+let submitEvt = false;
+let recorded = false;
+let pending: (() => void) | null = null;
+let pendingAt = 0;
+let lastAct = 0;
+let lastAsk = "";
+const startedAt = Date.now();
+const tried = new Set<string>();
+
+const FINAL = /^(submit|send application|apply(?! with)|finish|complete application|confirm)/i;
+const NEXT = /^(next|continue|save (and|&) continue|review|proceed)/i;
+const ENTRY = /^(apply(?! with)|easy apply|i'm interested)/i;
+const SENT = /thank you for (applying|your (application|interest))|application (has been |was )?(submitted|received|sent)|successfully (submitted|applied)|received your application/i;
+const BUTTONS = "button, input[type=submit], input[type=button], [role=button]";
+
+const findBtn = (re: RegExp, sel = BUTTONS) =>
+  [...document.querySelectorAll<HTMLElement>(sel)].find(
+    (b) => visible(b) && !b.matches(":disabled, [aria-disabled=true]") && !b.closest("#jobingo-auto, #jobingo-widget-host") && re.test(clean(b.innerText || b.textContent) || (b as HTMLInputElement).value || ""),
+  );
+
+const record = () => {
+  if (recorded) return;
+  recorded = true;
+  (pending ?? snapshot())();
+};
+document.addEventListener(
+  "submit",
+  () => {
+    submitEvt = true;
+    if (auto) record();
+  },
+  true,
+);
+
+function finish(reason?: string) {
+  done = true;
+  void send({ type: "autoDone", reason });
+}
+
+function banner(text: string) {
+  let el = document.getElementById("jobingo-auto");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "jobingo-auto";
+    el.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;gap:10px;align-items:center;max-width:90vw;padding:8px 12px;border-radius:10px;background:#0c0c0c;color:#f0f0f2;border:1px solid #34d399;font:13px/1.35 system-ui,sans-serif;box-shadow:0 10px 28px -8px rgba(0,0,0,.6)";
+    const skip = document.createElement("button");
+    skip.textContent = "Skip job";
+    skip.style.cssText = "all:unset;cursor:pointer;padding:3px 9px;border-radius:999px;background:#242427;font-weight:600";
+    skip.onclick = () => finish("skipped by you");
+    el.append(document.createElement("span"), skip);
+    document.documentElement.append(el);
+  }
+  el.firstElementChild!.textContent = `Jobingo: ${text}`;
+}
+
+/** One step of the driver, every 1.5s. Waits (never clicks twice) while the page reacts or the person answers. */
+async function autoTick() {
+  if (done || filling) return;
+  const now = Date.now();
+  const top = window.top === window;
+  if (pending) {
+    if (submitEvt || SENT.test(document.body.innerText) || (!collectFields().length && now - pendingAt > 2000)) {
+      record();
+      done = true;
+      banner("submitted, next job in a moment");
+      void send({ type: "autoDone" });
+    } else if (now - pendingAt > 12_000) banner("couldn't confirm the submit. Check the form (captcha? missing answer?) and submit it yourself, or skip.");
+    return;
+  }
+  if ([...document.querySelectorAll("input[type=password]")].some(visible)) return void banner("sign in to continue, then I'll pick up.");
+  const fields = collectFields();
+  if (fields.length >= 3 || fields.some((f) => f.kind === "file")) inForm = true;
+  if (!inForm) {
+    if (!top) return;
+    if (SENT.test(document.body.innerText)) return void (finish(), banner("already submitted"));
+    const frame = [...document.querySelectorAll("iframe")].some((f) => f.offsetWidth > 300 && f.offsetHeight > 300);
+    const entry = frame ? undefined : findBtn(ENTRY, `${BUTTONS}, a[href]`);
+    if (entry && now - lastAct > 5000) {
+      lastAct = now;
+      banner("opening the application");
+      // A link that opens a new tab would leave the queue's tab, so go there in this one.
+      if (entry instanceof HTMLAnchorElement && entry.target === "_blank" && /^https?:/i.test(entry.href)) location.href = entry.href;
+      else entry.click();
+    } else if (now - startedAt > (frame ? 120_000 : 30_000)) finish("no application form found");
+    else banner("looking for the application form");
+    return;
+  }
+  const fresh = fields.filter((f) => isEmpty(f) && !tried.has(f.label));
+  if (fresh.length) {
+    banner("filling");
+    await fillPage();
+    for (const f of fresh) tried.add(f.label);
+    return;
+  }
+  const need = collectFields().filter((f) => f.required && isEmpty(f));
+  if (need.length) {
+    banner(`needs your answer: "${need[0].label.slice(0, 80)}"${need.length > 1 ? ` (+${need.length - 1} more)` : ""}. Fill it in and I'll continue.`);
+    if (lastAsk !== need[0].label) need[0].els[0].scrollIntoView({ block: "center" });
+    lastAsk = need[0].label;
+    return;
+  }
+  if (now - lastAct < 3000) return;
+  const fin = findBtn(FINAL);
+  const btn = fin ?? findBtn(NEXT);
+  if (btn) {
+    lastAct = now;
+    if (fin) {
+      pending = snapshot();
+      pendingAt = now;
+    }
+    banner(fin ? "submitting" : "next step");
+    btn.click();
+  } else if (now - lastAct > 60_000 && now - startedAt > 60_000) finish("no submit button found");
+}
+
+void send({ type: "autoMode" }).then((r) => {
+  if (r?.auto !== true) return;
+  auto = true;
+  setInterval(() => void autoTick().catch(() => {}), 1500);
+});
 
 // ── save job ───────────────────────────────────────────────────────────────
 
@@ -536,9 +671,10 @@ function onJobingoSite(): boolean {
   }
 }
 const toPage = (msg: Record<string, unknown>) => onJobingoSite() && window.postMessage({ jobingo: "ext", ...msg }, location.origin);
-const queueState = (q?: { jobs: unknown[]; total: number }) => ({ running: !!q, left: q?.jobs.length ?? 0, total: q?.total ?? 0 });
+type QueueData = { jobs: unknown[]; total: number; skipped?: unknown[] };
+const queueState = (q?: QueueData) => ({ running: !!q, left: q?.jobs.length ?? 0, total: q?.total ?? 0, skipped: q?.skipped?.length ?? 0 });
 const hello = async () => {
-  const { applyQueue } = (await chrome.storage.local.get("applyQueue")) as { applyQueue?: { jobs: unknown[]; total: number } };
+  const { applyQueue } = (await chrome.storage.local.get("applyQueue")) as { applyQueue?: QueueData };
   toPage({ type: "hello", version: chrome.runtime.getManifest().version, signedIn: !!auth.token, queue: queueState(applyQueue) });
 };
 window.addEventListener("message", (e: MessageEvent) => {
@@ -556,7 +692,7 @@ window.addEventListener("message", (e: MessageEvent) => {
 chrome.storage.onChanged.addListener((c: Record<string, { newValue?: unknown }>, area: string) => {
   if (area !== "local") return;
   if (c.discoverProgress) toPage({ type: "progress", ...(c.discoverProgress.newValue as object) });
-  if (c.applyQueue) toPage({ type: "queue", ...queueState(c.applyQueue.newValue as { jobs: unknown[]; total: number } | undefined) });
+  if (c.applyQueue) toPage({ type: "queue", ...queueState(c.applyQueue.newValue as QueueData | undefined) });
   if (c.token || c.server) void loadAuth().then(hello);
 });
 void loadAuth().then(hello);
