@@ -127,6 +127,19 @@ try {
   assert.ok(!(await api.discoverTasks(userId, false)).searches.some((s) => s.id === search.id), "ran search no longer due");
   assert.ok((await api.discoverTasks(userId, true)).searches.some((s) => s.id === search.id), "all=1 includes it");
 
+  // newest Indeed PK jobs from a browser: an on-board link joins the shared pool and reaches matching searches; others stay private / dropped
+  const jk = `${Date.now()}`;
+  const pk = { source: "indeed", externalId: jk, url: `https://pk.indeed.com/viewjob?jk=${jk}`, title: `Developer ${name}`, company: `A8 Test Co ${name} 4`, location: "Lahore", postedAt: new Date().toISOString() };
+  const forged = { ...pk, url: `https://evil.example/viewjob?jk=${jk}`, company: `A8 Test Co ${name} 5` };
+  const lat = await api.ingestLatest(userId, api.latestInput.parse({ jobs: [pk, forged, { ...pk, source: "remotive", company: `A8 Test Co ${name} 6` }] }));
+  assert.equal(lat.found, 2, "only latest-crawl boards accepted");
+  assert.equal(lat.newJobs, 1);
+  const [pkRow] = await db.select().from(schema.jobs).where(eq(schema.jobs.url, pk.url));
+  assert.ok(!pkRow.fingerprint.includes("#u"), "indeed link is shared");
+  assert.ok((await db.select().from(schema.userJobs).where(eq(schema.userJobs.jobId, pkRow.id))).some((u) => u.userId === userId && u.searchId === search.id), "linked to the matching search");
+  const [forgedRow] = await db.select().from(schema.jobs).where(eq(schema.jobs.url, forged.url));
+  assert.ok(forgedRow.fingerprint.endsWith(`#u${userId}`), "off-board link stays private");
+
   // urlKey
   assert.equal(api.urlKey("https://jobs.lever.co/x/123/apply?lever-source=y"), "https://jobs.lever.co/x/123");
   console.log("ext api.check: ok");

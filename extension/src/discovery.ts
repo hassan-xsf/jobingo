@@ -156,3 +156,44 @@ export async function runDiscovery(api: Api, all = false, searchId?: number): Pr
     running = false;
   }
 }
+
+/** Indeed Pakistan's newest jobs (it blocks the server): all of Pakistan, and remote, newest first, last 24h. */
+const INDEED_LATEST = ["https://pk.indeed.com/jobs?l=Pakistan&sort=date&fromage=1", "https://pk.indeed.com/jobs?q=remote&sort=date&fromage=1"];
+const LATEST_PAGES = 3;
+
+/**
+ * Background crawl (alarm "indeedLatest"): read a few newest-first pages of Indeed PK from this browser, politely,
+ * and post them to /api/ext/latest, which adds them to the shared pool and every user's matching searches.
+ * A security check opens the page in a scan tab (when allowed) and is never solved; otherwise that query stops.
+ */
+export async function runIndeedLatest(api: Api): Promise<string> {
+  if (running) return "busy";
+  running = true;
+  const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(), 20_000);
+  try {
+    const { tabScan } = await getSettings();
+    const jobs: RawJob[] = [];
+    for (const base of INDEED_LATEST) {
+      for (let i = 0; i < LATEST_PAGES; i++) {
+        if (jobs.length) await new Promise((r) => setTimeout(r, 4000 + Math.random() * 4000));
+        const url = i ? `${base}&start=${i * 10}` : base;
+        const res = await fetch(url, { credentials: "include", signal: AbortSignal.timeout(20_000) });
+        let html = await res.text();
+        if (res.status === 403 || CHALLENGE.test(/<title>([^<]*)/i.exec(html)?.[1] ?? "")) {
+          if (!tabScan) break;
+          html = await pageHtml(url);
+        }
+        const cards = parseIndeedSearchHtml(html, "pk.indeed.com").filter((c) => !jobs.some((j) => j.externalId === c.externalId));
+        if (!cards.length) break;
+        jobs.push(...cards.map((c) => ({ ...c, location: c.location || "Pakistan" })));
+      }
+    }
+    if (!jobs.length) return "Indeed PK: 0 jobs read (security check or layout change)";
+    const r = await api("latest", "POST", { jobs });
+    return r.ok ? `Indeed PK: ${jobs.length} read, ${(r.data as { newJobs: number }).newJobs} new` : `Indeed PK: server said ${r.status}`;
+  } finally {
+    clearInterval(keepAlive);
+    await closeScanWindow();
+    running = false;
+  }
+}

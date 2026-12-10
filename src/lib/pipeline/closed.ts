@@ -5,8 +5,21 @@ import type { JobDef } from "./run-job";
 
 /** Pages per site per run, so no site sees a burst. */
 const PER_SITE = 10;
-/** Boards that ban an IP for opening job pages (Rozee 403s after ~10): the crawler needs them more. */
-const SKIP_SOURCES = ["rozee"];
+/** Boards that ban an IP for opening job pages (Rozee 403s after ~10, LinkedIn 429s): the crawler needs them more. */
+const SKIP_SOURCES = ["rozee", "linkedin"];
+/** Older than this (by posted date, else first seen) and not listed for 2 days = closed, no page check needed. */
+export const MAX_AGE_DAYS = 45;
+
+/** Close old jobs no board listed lately. A board listing one again reopens it (upsertJobs). */
+export async function closeStale(days = MAX_AGE_DAYS): Promise<number> {
+  const j = schema.jobs;
+  const r = await db
+    .update(j)
+    .set({ closed: true })
+    .where(sql`not ${j.closed} and coalesce(${j.postedAt}, ${j.firstSeenAt}) < now() - make_interval(days => ${days}) and ${j.lastSeenAt} < now() - interval '2 days'`)
+    .returning({ id: j.id });
+  return r.length;
+}
 
 const CLOSED_TEXT =
   /no longer (accepting|available|active|taking applications)|(job|position|vacancy|posting|listing|advert) (has )?(expired|been (filled|closed|removed))|(job|position|vacancy|posting|listing) is (closed|no longer)|applications? (are |is )?(now )?closed|job not found/i;
@@ -23,7 +36,7 @@ export function classify(status: number, url: string, finalUrl: string, html: st
 }
 
 /**
- * Open each job page users can still act on (new / saved / applying) that no board listing has shown for 2 days,
+ * Open each open job page no board listing has shown for 2 days (ones users can still act on first),
  * and mark it closed when it's gone. A page that loads counts as "still listed" (keeps it from being pruned).
  * One request at a time per site, so a board never sees a burst.
  */
@@ -36,9 +49,9 @@ export async function checkClosed(limit = 80, ids?: number[]) {
       ids
         ? inArray(j.id, ids)
         : sql`not ${j.closed} and ${j.source} not in (${sql.join(SKIP_SOURCES.map((s) => sql`${s}`), sql`, `)}) and ${j.lastSeenAt} < now() - interval '2 days' and coalesce(${j.checkedAt}, 'epoch') < now() - interval '2 days'
-          and exists (select 1 from user_jobs uj where uj."jobId" = ${j.id} and uj.status in ('new', 'saved', 'applying'))`,
+          and ${j.fingerprint} not like '%#u%'`,
     )
-    .orderBy(sql`coalesce(${j.checkedAt}, 'epoch')`, j.id)
+    .orderBy(sql`exists (select 1 from user_jobs uj where uj."jobId" = ${j.id} and uj.status in ('new', 'saved', 'applying')) desc`, sql`coalesce(${j.checkedAt}, 'epoch')`, j.id)
     .limit(limit);
   const byHost = new Map<string, typeof jobs>();
   for (const job of jobs) {
@@ -76,10 +89,12 @@ export async function checkClosed(limit = 80, ids?: number[]) {
 export const closedJob: JobDef = {
   id: "check-closed",
   title: "Mark jobs that were taken down as closed",
-  schedule: "20 * * * *",
+  schedule: "*/20 * * * *",
   async run({ limit }) {
-    const r = await checkClosed(limit);
+    const old = await closeStale();
+    const r = await checkClosed(limit ?? 200);
     const n = r.closed + r.open + r.unknown;
-    return { processed: n, succeeded: r.closed + r.open, failed: r.unknown, message: `${r.closed} closed, ${r.open} still open, ${r.unknown} couldn't be checked` };
+    // "couldn't be checked" = blocked/down pages, retried later: not a failure of the run.
+    return { processed: n + old, succeeded: n + old, failed: 0, message: `${old} closed as over ${MAX_AGE_DAYS} days old; pages: ${r.closed} closed, ${r.open} still open, ${r.unknown} couldn't be checked` };
   },
 };

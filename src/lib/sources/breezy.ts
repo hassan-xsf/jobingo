@@ -24,7 +24,7 @@ interface BreezyJob {
 
 const EMPLOYMENT: Record<string, string> = { fullTime: "fulltime", partTime: "parttime", contract: "contract", temporary: "contract", internship: "internship" };
 
-// The public board JSON has no description; descriptions stay empty (types.ts allows it).
+// The public board JSON has no description; pipeline/describe.ts fills it in from the job page later.
 export function mapBreezy(j: BreezyJob, b: Board): RawJob {
   const locs = j.locations?.length ? j.locations : j.location ? [j.location] : [];
   const remote = locs.some((l) => l.is_remote);

@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { inArray, like } from "drizzle-orm";
 
 const { db, schema, sqlClient } = await import("@/db");
-const { checkClosed, classify } = await import("./closed");
+const { checkClosed, classify, closeStale } = await import("./closed");
 
 const u = "https://boards.greenhouse.io/acme/jobs/1";
 assert.equal(classify(404, u, u, ""), "closed");
@@ -39,6 +39,19 @@ try {
   assert.ok(by("/gone").closed && by("/filled").closed && !by("/live").closed && !by("/blocked").closed);
   assert.ok(by("/live").lastSeenAt > old, "a live page counts as still listed");
   assert.ok(after.every((a) => a.checkedAt), "every page marked checked");
+
+  const aged = new Date(Date.now() - 60 * 86_400_000);
+  const [stale, listed] = await db
+    .insert(schema.jobs)
+    .values([
+      { source: "test", fingerprint: `${CO}|stale`, url: `${base}/stale`, title: "stale", company: CO, postedAt: aged, lastSeenAt: old },
+      { source: "test", fingerprint: `${CO}|listed`, url: `${base}/listed`, title: "listed", company: CO, postedAt: aged },
+    ])
+    .returning({ id: schema.jobs.id });
+  assert.ok((await closeStale()) >= 1);
+  const ages = await db.select().from(schema.jobs).where(inArray(schema.jobs.id, [stale.id, listed.id]));
+  assert.ok(ages.find((a) => a.id === stale.id)!.closed, "old and not listed lately: closed");
+  assert.ok(!ages.find((a) => a.id === listed.id)!.closed, "old but a board still lists it: open");
   console.log("closed.check ok");
 } finally {
   server.close();

@@ -6,6 +6,7 @@ import { contactsJob } from "@/lib/contacts";
 import { autoApplyJob } from "@/lib/apply/auto";
 import { env } from "@/lib/env";
 import { closedJob } from "./closed";
+import { describeJob } from "./describe";
 import { pruneJob } from "./prune";
 
 /**
@@ -13,6 +14,7 @@ import { pruneJob } from "./prune";
  */
 export const JOBS: JobDef[] = [
   crawlJob,
+  describeJob,
   discoverJob,
   ...(env.COLD_EMAIL ? [contactsJob] : []),
   autoApplyJob,

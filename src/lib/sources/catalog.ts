@@ -3,12 +3,13 @@ import { arbeitnowSource } from "./arbeitnow";
 import { ashbySource } from "./ashby";
 import { baytSource } from "./bayt";
 import { breezySource } from "./breezy";
-import { jobspressoSource, larajobsSource, nodeskSource, pythonorgSource, remotefirstSource, vuejobsSource } from "./feeds";
+import { jobspressoSource, nodeskSource, pythonorgSource, remotefirstSource, vuejobsSource } from "./feeds";
 import { greenhouseSource } from "./greenhouse";
 import { hnSource } from "./hn";
 import { HTML_BOARDS } from "./html-boards";
 import { leverSource } from "./lever";
 import { linkedinSource } from "./linkedin";
+import { pkCompaniesSource } from "./pk-companies";
 import { PK_MORE } from "./pk-more";
 import { brightspyreSource, careerokaySource, rozeeSource } from "./pakistan";
 import { srSearchSource, workableSearchSource } from "./pk-apis";
@@ -37,6 +38,7 @@ export const catalog = (indeed: JobSource): JobSource[] => [
   workableSearchSource,
   srSearchSource,
   ...PK_MORE,
+  pkCompaniesSource,
   // Global
   linkedinSource,
   indeed,
@@ -62,7 +64,6 @@ export const catalog = (indeed: JobSource): JobSource[] => [
   hnSource,
   simplifySource,
   pythonorgSource,
-  larajobsSource,
   vuejobsSource,
   // ATS boards
   greenhouseSource,

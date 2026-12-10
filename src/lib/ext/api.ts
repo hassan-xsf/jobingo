@@ -7,6 +7,7 @@ import { lookupAnswers, saveAnswer } from "@/lib/answers";
 import { pickOption, type Bundle } from "@/lib/apply/match";
 import { getSetting } from "@/lib/settings";
 import { getSearch, ingestSearch, STALE_MS } from "@/lib/discover";
+import { matchNewJobs } from "@/lib/discover/crawl";
 import type { Board } from "@/lib/sources/ats-common";
 import { dbBoards } from "@/lib/sources/ats-boards-db";
 import { linkUserJobs, upsertJobs } from "@/lib/sources/store";
@@ -269,6 +270,20 @@ export async function ingestDiscovery(userId: number, input: z.infer<typeof disc
   const search = await getSearch(userId, input.searchId);
   const r = await ingestSearch(userId, search, input.jobs, input.bySource, input.failed, { trusted: false });
   return { found: r.found, newJobs: r.newJobs, summary: r.summary };
+}
+
+/** Boards the extension polls for their newest jobs on its own (blocked for the server): Indeed Pakistan. */
+export const LATEST_SOURCES = ["indeed"];
+export const latestInput = z.object({ jobs: discoverInput.shape.jobs });
+
+/**
+ * Newest jobs a browser read from a board the server can't reach. Like the server crawler: store, then hand the new
+ * shared ones to every user's matching searches. Untrusted: only on-board https links join the shared pool (store.ts).
+ */
+export async function ingestLatest(userId: number, input: z.infer<typeof latestInput>) {
+  const rows = await upsertJobs(input.jobs.filter((j) => LATEST_SOURCES.includes(j.source)), { untrustedFrom: userId });
+  const fresh = rows.filter((r) => r.isNew && !r.fingerprint.includes("#u")).map((r) => r.id);
+  return { found: rows.length, newJobs: fresh.length, linked: await matchNewJobs(fresh) };
 }
 
 // ── Capturing a job from the page the user is on ────────────────────────────

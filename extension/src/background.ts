@@ -4,7 +4,7 @@
  */
 
 import { isTabBoard } from "@/lib/sources/tab-boards";
-import { BROWSER_SOURCES, runDiscovery } from "./discovery";
+import { BROWSER_SOURCES, runDiscovery, runIndeedLatest } from "./discovery";
 import { getSettings } from "./settings";
 
 const DEFAULT_SERVER = "http://localhost:3100";
@@ -199,6 +199,16 @@ async function scheduleDiscovery() {
 void scheduleDiscovery();
 chrome.storage.onChanged.addListener((changes: Record<string, unknown>, area: string) => {
   if (area === "local" && "settings" in changes) void scheduleDiscovery();
+});
+// Indeed PK newest jobs for everyone's searches, every 45 min while Chrome is open (Indeed blocks the server).
+// Same opt-in as background searches; skipped when the user unticked Indeed.
+void chrome.alarms.get("indeedLatest").then((a: unknown) => a || chrome.alarms.create("indeedLatest", { delayInMinutes: 2, periodInMinutes: 45 }));
+chrome.alarms.onAlarm.addListener(async (a: { name: string }) => {
+  if (a.name !== "indeedLatest") return;
+  const s = await getSettings();
+  if (!(await config()).token || !s.autoDiscover || s.skipSources.includes("indeed")) return;
+  const text = await runIndeedLatest(api).catch((err: unknown) => `Indeed PK failed: ${err instanceof Error ? err.message : String(err)}`);
+  await chrome.storage.local.set({ lastIndeedLatest: { at: Date.now(), text } });
 });
 chrome.alarms.onAlarm.addListener(async (a: { name: string }) => {
   if (a.name !== "discover" || !(await config()).token || !(await getSettings()).autoDiscover) return;

@@ -172,16 +172,3 @@ export const pythonorgSource = feedSource({
   },
 });
 
-export const larajobsSource = feedSource({
-  id: "larajobs",
-  name: "LaraJobs",
-  region: "tech",
-  urls: ["https://larajobs.com/feed"],
-  map: (i) => ({
-    title: i.title,
-    company: i.tag("job:company") || i.tag("dc:creator"),
-    location: i.tag("job:location"),
-    salary: i.tag("job:salary") || null,
-    description: [stripHtml(i.html), i.tag("job:tags") && `Tags: ${i.tag("job:tags")}`].filter(Boolean).join("\n\n"),
-  }),
-});

@@ -10,12 +10,13 @@ import { scoreNewJobs, serverMay } from "./index";
 const MAX_PAGES = 30;
 /** Boards that ban fast (Rozee 403s a busy IP): polled less often, fewer pages. */
 const GENTLE: Record<string, { everyMin: number; pages: number }> = {
-  rozee: { everyMin: 15, pages: 3 },
+  rozee: { everyMin: 30, pages: 2 }, // bans bursts: every 403 is an hour off
   linkedin: { everyMin: 10, pages: 20 },
   remotive: { everyMin: 360, pages: 1 }, // its terms: at most ~4 calls a day
   jobicy: { everyMin: 60, pages: 1 },
   remoteok: { everyMin: 30, pages: 1 },
   himalayas: { everyMin: 15, pages: 10 },
+  pkcompanies: { everyMin: 60, pages: 1 },
 };
 const BACKOFF_MS = 60 * 60_000;
 

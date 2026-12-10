@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { mapLanding, nextData, parseArc, parseReed, parseSimplyHired, parseTalent, parseYc } from "./aggregators";
 import { catalog } from "./catalog";
-import { feedSource, jobspressoSource, larajobsSource, parseFeed, pythonorgSource, remotefirstSource, splitLast, vuejobsSource } from "./feeds";
+import { feedSource, jobspressoSource, parseFeed, pythonorgSource, remotefirstSource, splitLast, vuejobsSource } from "./feeds";
 import { jsonAfter, parseBrightSpyre, parseCareerOkay, parseRozee } from "./pakistan";
 import { REGIONS, type JobSource, type RawJob, type SourceQuery } from "./types";
 
@@ -63,9 +63,6 @@ const py = await withFetch(rss(`<item><title>Senior Engineer, Research Institute
 ok(py, "pythonorg", 1);
 assert.deepEqual([py[0].title, py[0].company, py[0].location], ["Senior Engineer, Research Institute", "Inc", "Detroit, Michigan, USA"]);
 
-const lj = await withFetch(rss(`<item><title>Senior Product Engineer</title><link>https://larajobs.com/job/1</link><job:location><![CDATA[Remote]]></job:location><job:company><![CDATA[Paul X LLC]]></job:company><job:salary><![CDATA[$70,000]]></job:salary><job:tags><![CDATA[Laravel,VueJS]]></job:tags><description><![CDATA[ ]]></description></item>`), () => fresh(larajobsSource).search(q));
-ok(lj, "larajobs", 1);
-assert.deepEqual([lj[0].company, lj[0].remote, lj[0].salary, lj[0].description], ["Paul X LLC", true, "$70,000", "Tags: Laravel,VueJS"]);
 
 // A feed item without a company or a real link is dropped; filters apply.
 const dropped = feedSource({ id: "t", name: "t", region: "remote", urls: ["https://t.test/feed"], map: (i) => ({ title: i.title, company: i.tag("c") }) });
