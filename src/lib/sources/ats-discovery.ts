@@ -5,17 +5,20 @@ import { ashbyBoard, mapAshby } from "./ashby";
 import { greenhouseJob } from "./greenhouse";
 import { leverJob } from "./lever";
 import { mapSmartRecruiters } from "./smartrecruiters";
+import { breezyBoard, mapBreezy } from "./breezy";
+import { mapRecruitee, recruiteeBoard } from "./recruitee";
+import type { SeedCompany } from "./seed-companies";
 import type { JobSource, RawJob } from "./types";
 import { cached, fetchJson, matchesQuery, pLimit, slugToName } from "./util";
 import { mapWorkable } from "./workable";
 
 export interface AtsRef {
-  ats: "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters";
+  ats: SeedCompany["ats"];
   slug: string;
   jobId: string | null;
 }
 
-const RESERVED = new Set(["embed", "api", "j", "jobs", "v1", "careers", "search"]);
+const RESERVED = new Set(["embed", "api", "j", "jobs", "v1", "careers", "search", "www", "app", "help", "support", "marketing"]);
 
 /** Posting / board URL → which ATS, board slug, posting id. Null for anything else. */
 export function parseAtsUrl(raw: string): AtsRef | null {
@@ -44,6 +47,10 @@ export function parseAtsUrl(raw: string): AtsRef | null {
   if (host === "jobs.smartrecruiters.com" || host === "careers.smartrecruiters.com") {
     return ok("smartrecruiters", parts[0], /^\d+/.exec(parts[1] ?? "")?.[0]);
   }
+  // {slug}.breezy.hr/p/{id}-{title}, {slug}.recruitee.com/o/{offer-slug}
+  const sub = /^([\w-]+)\.(breezy\.hr|recruitee\.com)$/.exec(host);
+  if (sub?.[2] === "breezy.hr") return ok("breezy", sub[1], parts[0] === "p" ? /^[0-9a-f]+/.exec(parts[1] ?? "")?.[0] : null);
+  if (sub?.[2] === "recruitee.com") return ok("recruitee", sub[1], parts[0] === "o" ? parts[1] : null);
   return null;
 }
 
@@ -76,6 +83,8 @@ const SITES: Record<AtsRef["ats"], string> = {
   ashby: "site:jobs.ashbyhq.com",
   workable: "site:apply.workable.com",
   smartrecruiters: "site:jobs.smartrecruiters.com",
+  breezy: "site:breezy.hr",
+  recruitee: "site:recruitee.com",
 };
 
 async function fetchPosting(r: AtsRef): Promise<RawJob | null> {
@@ -102,6 +111,14 @@ async function fetchPosting(r: AtsRef): Promise<RawJob | null> {
         fetchJson<Parameters<typeof mapSmartRecruiters>[0]>(`https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(r.slug)}/postings/${id}`),
       );
       return mapSmartRecruiters(d, board);
+    }
+    case "breezy": {
+      const j = (await breezyBoard(r.slug)).find((x) => x.id === id);
+      return j ? mapBreezy(j, board) : null;
+    }
+    case "recruitee": {
+      const o = (await recruiteeBoard(r.slug)).find((x) => x.slug === id);
+      return o ? mapRecruitee(o, board) : null;
     }
   }
 }

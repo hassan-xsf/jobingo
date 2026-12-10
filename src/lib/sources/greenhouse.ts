@@ -1,4 +1,4 @@
-import { searchBoards, toDate, type Board } from "./ats-common";
+import { latestBoards, searchBoards, toDate, type Board } from "./ats-common";
 import type { JobSource, RawJob } from "./types";
 import { cached, detectJobType, detectRemote, domainOf, fetchJson, pLimit, stripHtml } from "./util";
 
@@ -42,36 +42,35 @@ export async function greenhouseJob(slug: string, id: string | number, b?: Parti
   return mapGreenhouse(j, { slug, name: b?.name ?? j.company_name ?? slug, domain: b?.domain ?? null });
 }
 
+const listBoard = async (b: Board): Promise<RawJob[]> => {
+  const data = await cached(`gh:${b.slug}`, () => fetchJson<{ jobs: GhJob[] }>(`${API}/${encodeURIComponent(b.slug)}/jobs`));
+  return data.jobs.map((j) => mapGreenhouse(j, b));
+};
+
+/** Content for the given jobs only: `?content=true` on a big board is >10 MB, the list without it is light. */
+async function withContent(jobs: RawJob[]): Promise<RawJob[]> {
+  const limit = pLimit(4);
+  return Promise.all(
+    jobs.map((j) =>
+      limit(async () => {
+        const [slug, id] = j.externalId!.split(":");
+        try {
+          // Long TTL: postings rarely change, and the crawler revisits the same jobs every board rotation.
+          const full = await cached(`gh:${slug}:${id}`, () => greenhouseJob(slug, id, { name: j.company, domain: j.companyDomain }), 6 * 3600_000);
+          return { ...full, company: j.company };
+        } catch {
+          return j;
+        }
+      }),
+    ),
+  );
+}
+
 export const greenhouseSource: JobSource = {
   id: "greenhouse",
   region: "ats",
   name: "Greenhouse",
   kind: "free, public job-board API",
-  async search(q) {
-    return searchBoards(
-      "greenhouse",
-      q,
-      // List without content (light), then fetch content only for the matched jobs.
-      async (b) => {
-        const data = await cached(`gh:${b.slug}`, () => fetchJson<{ jobs: GhJob[] }>(`${API}/${encodeURIComponent(b.slug)}/jobs`));
-        return data.jobs.map((j) => mapGreenhouse(j, b));
-      },
-      async (jobs) => {
-        const limit = pLimit(4);
-        return Promise.all(
-          jobs.map((j) =>
-            limit(async () => {
-              const [slug, id] = j.externalId!.split(":");
-              try {
-                const full = await cached(`gh:${slug}:${id}`, () => greenhouseJob(slug, id, { name: j.company, domain: j.companyDomain }));
-                return { ...full, company: j.company };
-              } catch {
-                return j;
-              }
-            }),
-          ),
-        );
-      },
-    );
-  },
+  search: (q) => searchBoards("greenhouse", q, listBoard, withContent),
+  latest: (page) => latestBoards("greenhouse", page, listBoard, withContent),
 };

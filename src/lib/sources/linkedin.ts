@@ -112,11 +112,26 @@ async function get(url: string): Promise<string | null> {
   return null;
 }
 
+const LATEST: SourceQuery[] = [
+  { keywords: "", location: "Pakistan", remoteOnly: false, jobType: "any", maxAgeDays: 1, limit: PAGE, userId: 0 },
+  { keywords: "", location: "Worldwide", remoteOnly: true, jobType: "any", maxAgeDays: 1, limit: PAGE, userId: 0 },
+];
+
 export const linkedinSource: JobSource = {
   id: "linkedin",
   region: "global",
   name: "LinkedIn",
   kind: "logged-out guest jobs pages",
+  // Newest past-day jobs in Pakistan + remote worldwide, cards only (descriptions are fetched when a job is opened).
+  async latest(n) {
+    const jobs: RawJob[] = [];
+    for (const [i, q] of LATEST.entries()) {
+      if (i) await sleep(1100);
+      const html = await get(`${linkedinSearchUrl(q, (n - 1) * PAGE)}&sortBy=DD`);
+      if (html) jobs.push(...parseLinkedInSearchHtml(html));
+    }
+    return jobs;
+  },
   async search(q) {
     const jobs: RawJob[] = [];
     const seen = new Set<string>();

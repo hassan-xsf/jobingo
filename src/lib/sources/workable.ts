@@ -1,4 +1,4 @@
-import { searchBoards, toDate, type Board } from "./ats-common";
+import { latestBoards, searchBoards, toDate, type Board } from "./ats-common";
 import type { JobSource, RawJob } from "./types";
 import { cached, detectJobType, detectRemote, fetchJson, stripHtml } from "./util";
 
@@ -50,15 +50,20 @@ export function mapWorkable(j: WorkableJob, b: Board): RawJob {
   };
 }
 
+async function workableBoard(b: Board): Promise<RawJob[]> {
+  const data = await cached(`workable:${b.slug}`, () => fetchJson<{ name?: string; jobs: WorkableJob[] }>(`${API}/${encodeURIComponent(b.slug)}?details=true`));
+  return data.jobs.map((j) => mapWorkable(j, { ...b, name: data.name || b.name }));
+}
+
 export const workableSource: JobSource = {
   id: "workable",
   region: "ats",
   name: "Workable",
   kind: "free, public job-board API",
   async search(q) {
-    return searchBoards("workable", q, async (b) => {
-      const data = await cached(`workable:${b.slug}`, () => fetchJson<{ name?: string; jobs: WorkableJob[] }>(`${API}/${encodeURIComponent(b.slug)}?details=true`));
-      return data.jobs.map((j) => mapWorkable(j, { ...b, name: data.name || b.name }));
-    });
+    return searchBoards("workable", q, workableBoard);
+  },
+  async latest(page) {
+    return latestBoards("workable", page, workableBoard);
   },
 };

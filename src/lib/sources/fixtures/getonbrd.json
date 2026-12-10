@@ -1,0 +1,69 @@
+{
+ "data": [
+  {
+   "id": "desarrollador-semi-senior-vue-y-c-net-alluxi-remote-d2a3",
+   "type": "job",
+   "attributes": {
+    "title": "Desarrollador Semi Senior Vue y C# (.NET)",
+    "description": "<ul><li>4+ años de experiencia como desarrollador full-stack.</li><li>Experiencia real en producción con Vue 3 (Composition API, Pinia, TypeScript).</li><li>Experiencia real en backend con C# y .NET (.NET 6+; .NET Framework es un plus).</li><li>SQL Server: consultas, stored procedures y Entity Frame",
+    "functions": "",
+    "desirable": "",
+    "remote_modality": "fully_remote",
+    "min_salary": 1500,
+    "max_salary": 2500,
+    "published_at": 1796053870,
+    "modality": {
+     "data": {
+      "id": 1,
+      "type": "modality"
+     }
+    },
+    "company": {
+     "data": {
+      "attributes": {
+       "name": "Alluxi"
+      }
+     }
+    }
+   },
+   "links": {
+    "public_url": "https://www.getonbrd.com/jobs/desarrollador-semi-senior-vue-y-c-net-alluxi-remote-d2a3"
+   }
+  },
+  {
+   "id": "semi-senior-developer-backend-golang-bilingue-23people-remote",
+   "type": "job",
+   "attributes": {
+    "title": "Semi Senior Developer Back-end Golang (Bilingüe)",
+    "description": "<ul><li>Al menos 1 año de experiencia desarrollando con Golang en ambientes productivos.</li><li>Más de 2 años de experiencia construyendo APIs RESTful y/o gRPC, idealmente en arquitecturas de microservicios.</li><li>Más de 1 año de experiencia trabajando con AWS, utilizando al menos uno o dos de lo",
+    "functions": "",
+    "desirable": "",
+    "remote_modality": "remote_local",
+    "min_salary": 2300,
+    "max_salary": 2500,
+    "published_at": 1796818726,
+    "modality": {
+     "data": {
+      "id": 1,
+      "type": "modality"
+     }
+    },
+    "company": {
+     "data": {
+      "attributes": {
+       "name": "23people"
+      }
+     }
+    }
+   },
+   "links": {
+    "public_url": "https://www.getonbrd.com/jobs/semi-senior-developer-backend-golang-bilingue-23people-remote"
+   }
+  }
+ ],
+ "meta": {
+  "page": 1,
+  "per_page": 100,
+  "total_pages": 1
+ }
+}

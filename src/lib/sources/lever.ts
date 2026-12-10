@@ -1,4 +1,4 @@
-import { searchBoards, toDate, type Board } from "./ats-common";
+import { latestBoards, searchBoards, toDate, type Board } from "./ats-common";
 import type { JobSource, RawJob } from "./types";
 import { cached, detectJobType, detectRemote, fetchJson, stripHtml } from "./util";
 
@@ -62,15 +62,20 @@ export async function leverJob(slug: string, id: string, b?: Partial<Board>): Pr
   return mapLever(j, { slug, name: b?.name ?? slug, domain: b?.domain ?? null });
 }
 
+async function leverBoard(b: Board): Promise<RawJob[]> {
+  const jobs = await cached(`lever:${b.slug}`, () => fetchJson<LeverJob[]>(`${API}/${encodeURIComponent(b.slug)}?mode=json`));
+  return jobs.map((j) => mapLever(j, b));
+}
+
 export const leverSource: JobSource = {
   id: "lever",
   region: "ats",
   name: "Lever",
   kind: "free, public job-board API",
   async search(q) {
-    return searchBoards("lever", q, async (b) => {
-      const jobs = await cached(`lever:${b.slug}`, () => fetchJson<LeverJob[]>(`${API}/${encodeURIComponent(b.slug)}?mode=json`));
-      return jobs.map((j) => mapLever(j, b));
-    });
+    return searchBoards("lever", q, leverBoard);
+  },
+  async latest(page) {
+    return latestBoards("lever", page, leverBoard);
   },
 };

@@ -1,0 +1,254 @@
+{
+ "offers": [
+  {
+   "careers_apply_url": "https://wizdaa.recruitee.com/o/senior-full-stack-engineer-pk-backend-focused/c/new",
+   "highlight": null,
+   "slug": "senior-full-stack-engineer-pk-backend-focused",
+   "position": 84,
+   "company_name": "Wizdaa",
+   "locations_question": "What is your preferred work location?",
+   "max_hours_per_week": "40.0",
+   "country_code": "PK",
+   "department": "Software Development",
+   "on_site": false,
+   "requirements": "<ul><li><p>Bachelor's degree in Computer Science or a related field, <strong>or equivalent practical experience</strong>.</p></li><li><p>5 years of hands-on software development experience.</p></li><li><p>Proven experience leading backend architecture and production delivery with Node.js, Nest.js, E",
+   "state_code": "IS",
+   "sharing_title": "Senior Full Stack Engineer PK - Backend Focused",
+   "max_hours": 40,
+   "options_photo": "optional",
+   "careers_url": "https://wizdaa.recruitee.com/o/senior-full-stack-engineer-pk-backend-focused",
+   "min_hours_per_week": "40",
+   "created_at": "2026-11-24 17:46:14 UTC",
+   "location_question_visible": false,
+   "locations": [
+    {
+     "id": 104199,
+     "name": "Pakistan",
+     "state": "Islamabad",
+     "country": "Pakistan",
+     "city": "Remote",
+     "translations": {
+      "en": {
+       "name": "Pakistan",
+       "city": "Remote",
+       "postal_code": null,
+       "street": null,
+       "note": null
+      }
+     },
+     "country_code": "PK",
+     "state_code": "IS",
+     "postal_code": null,
+     "street": null,
+     "note": null
+    }
+   ],
+   "category_code": "information_technology",
+   "experience_code": "experienced",
+   "options_phone": "required",
+   "mailbox_email": "job.r5n5e@wizdaa.recruitee.com",
+   "state_name": "Islamabad",
+   "location": "Remote job",
+   "postal_code": null,
+   "hybrid": false,
+   "locations_question_required": true,
+   "country": "Pakistan",
+   "title": "Senior Full Stack Engineer PK - Backend Focused",
+   "updated_at": "2026-11-25 20:48:26 UTC",
+   "options_cv": "required",
+   "min_hours": 40,
+   "education_code": "bachelor_degree",
+   "options_title": "off",
+   "locations_question_type": "multiple_choice",
+   "city": "Remote",
+   "cover_image": null,
+   "description": "<p><strong>Lead-level full stack ownership with a backend focus. AI-first delivery. Architecture decisions.</strong></p><p style=\"min-height: 1.7em;\"></p><p>We are looking for a highly senior full stack engineer who can operate at Lead Engineer level, primarily owning backend architecture and delivery while building and integrating React.js, Next.js, and React Native applications. Strong MERN expe",
+   "sharing_image": null,
+   "close_at": null,
+   "published_at": "2026-11-24 17:47:57 UTC",
+   "options_salutation": "off",
+   "dynamic_fields": [],
+   "remote": true,
+   "tags": [],
+   "id": 2839468,
+   "employment_type_code": "contract",
+   "options_cover_letter": "optional",
+   "status": "published",
+   "salary": {
+    "max": null,
+    "min": null,
+    "period": null,
+    "currency": null
+   },
+   "sharing_description": "Lead-level full stack ownership with a backend focus. AI-first delivery. Architecture decisions. We are looking for a highly senior full stack engineer who can operate at Lead Engineer level, primaril",
+   "guid": "r5n5e"
+  },
+  {
+   "careers_apply_url": "https://wizdaa.recruitee.com/o/senior-full-stack-engineer-latam-backend-focused/c/new",
+   "highlight": null,
+   "slug": "senior-full-stack-engineer-latam-backend-focused",
+   "position": 83,
+   "company_name": "Wizdaa",
+   "locations_question": "What is your preferred work location?",
+   "max_hours_per_week": "40.0",
+   "country_code": "BR",
+   "department": "Software Development",
+   "on_site": false,
+   "requirements": "<ul><li><p>Bachelor's degree in Computer Science or a related field, <strong>or equivalent practical experience</strong>.</p></li><li><p>5 years of hands-on software development experience.</p></li><li><p>Proven experience leading backend architecture and production delivery with Node.js, Nest.js, E",
+   "state_code": "SP",
+   "sharing_title": "Senior Full Stack Engineer Latam - Backend Focused",
+   "max_hours": 40,
+   "options_photo": "optional",
+   "careers_url": "https://wizdaa.recruitee.com/o/senior-full-stack-engineer-latam-backend-focused",
+   "min_hours_per_week": "40",
+   "created_at": "2026-11-24 15:03:44 UTC",
+   "location_question_visible": false,
+   "locations": [
+    {
+     "id": 104198,
+     "name": "Brazil",
+     "state": "São Paulo",
+     "country": "Brazil",
+     "city": "Remote",
+     "translations": {
+      "en": {
+       "name": "Brazil",
+       "city": "Remote",
+       "postal_code": null,
+       "street": null,
+       "note": null
+      }
+     },
+     "country_code": "BR",
+     "state_code": "SP",
+     "postal_code": null,
+     "street": null,
+     "note": null
+    },
+    {
+     "id": 256781,
+     "name": "Argentina",
+     "state": "Buenos Aires",
+     "country": "Argentina",
+     "city": "Remote",
+     "translations": {
+      "en": {
+       "name": "Argentina",
+       "city": "Remote",
+       "postal_code": null,
+       "street": null,
+       "note": null
+      }
+     },
+     "country_code": "AR",
+     "state_code": "B",
+     "postal_code": null,
+     "street": null,
+     "note": null
+    },
+    {
+     "id": 256782,
+     "name": "Colombia",
+     "state": "Bolívar",
+     "country": "Colombia",
+     "city": "Remote",
+     "translations": {
+      "en": {
+       "name": "Colombia",
+       "city": "Remote",
+       "postal_code": null,
+       "street": null,
+       "note": null
+      }
+     },
+     "country_code": "CO",
+     "state_code": "BOL",
+     "postal_code": null,
+     "street": null,
+     "note": null
+    },
+    {
+     "id": 256783,
+     "name": "Mexico",
+     "state": "México",
+     "country": "Mexico",
+     "city": "Remote",
+     "translations": {
+      "en": {
+       "name": "Mexico",
+       "city": "Remote",
+       "postal_code": null,
+       "street": null,
+       "note": null
+      }
+     },
+     "country_code": "MX",
+     "state_code": "MEX",
+     "postal_code": null,
+     "street": null,
+     "note": null
+    },
+    {
+     "id": 256784,
+     "name": "Peru",
+     "state": "Arequipa",
+     "country": "Peru",
+     "city": "remote",
+     "translations": {
+      "en": {
+       "name": "Peru",
+       "city": "remote",
+       "postal_code": null,
+       "street": null,
+       "note": null
+      }
+     },
+     "country_code": "PE",
+     "state_code": "ARE",
+     "postal_code": null,
+     "street": null,
+     "note": null
+    }
+   ],
+   "category_code": "information_technology",
+   "experience_code": "experienced",
+   "options_phone": "required",
+   "mailbox_email": "job.sb2h7@wizdaa.recruitee.com",
+   "state_name": "São Paulo",
+   "location": "Remote job",
+   "postal_code": null,
+   "hybrid": false,
+   "locations_question_required": true,
+   "country": "Brazil",
+   "title": "Senior Full Stack Engineer Latam - Backend Focused",
+   "updated_at": "2026-11-25 20:40:14 UTC",
+   "options_cv": "required",
+   "min_hours": 40,
+   "education_code": "bachelor_degree",
+   "options_title": "off",
+   "locations_question_type": "multiple_choice",
+   "city": "Remote",
+   "cover_image": null,
+   "description": "<p><strong>Lead-level full stack ownership with a backend focus. AI-first delivery. Architecture decisions.</strong></p><p style=\"min-height: 1.7em;\"></p><p>We are looking for a highly senior full stack engineer who can operate at Lead Engineer level, primarily owning backend architecture and delivery while building and integrating React.js, Next.js, and React Native applications. Strong MERN expe",
+   "sharing_image": null,
+   "close_at": null,
+   "published_at": "2026-11-24 15:53:58 UTC",
+   "options_salutation": "off",
+   "dynamic_fields": [],
+   "remote": true,
+   "tags": [],
+   "id": 2839259,
+   "employment_type_code": "contract",
+   "options_cover_letter": "optional",
+   "status": "published",
+   "salary": {
+    "max": null,
+    "min": null,
+    "period": null,
+    "currency": null
+   },
+   "sharing_description": "Lead-level full stack ownership with a backend focus. AI-first delivery. Architecture decisions. We are looking for a highly senior full stack engineer who can operate at Lead Engineer level, primaril",
+   "guid": "sb2h7"
+  }
+ ]
+}

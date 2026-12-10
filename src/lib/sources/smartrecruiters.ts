@@ -1,4 +1,4 @@
-import { searchBoards, toDate, type Board } from "./ats-common";
+import { latestBoards, searchBoards, toDate, type Board } from "./ats-common";
 import type { JobSource, RawJob } from "./types";
 import { cached, detectJobType, fetchJson, pLimit, stripHtml } from "./util";
 
@@ -56,6 +56,25 @@ export function mapSmartRecruiters(p: SrPosting | SrDetail, b: Board): RawJob {
   };
 }
 
+/** The list endpoint has no description: fetch each posting's detail. */
+async function withDetails(jobs: RawJob[]): Promise<RawJob[]> {
+  const limit = pLimit(4);
+  return Promise.all(
+    jobs.map((j) =>
+      limit(async () => {
+        const [slug, id] = j.externalId!.split(":");
+        try {
+          // Long TTL: postings rarely change, and the crawler revisits the same jobs every board rotation.
+          const d = await cached(`sr:${slug}:${id}`, () => fetchJson<SrDetail>(`${API}/${encodeURIComponent(slug)}/postings/${id}`), 6 * 3600_000);
+          return mapSmartRecruiters(d, { slug, name: j.company, domain: j.companyDomain ?? null });
+        } catch {
+          return j;
+        }
+      }),
+    ),
+  );
+}
+
 export const smartrecruitersSource: JobSource = {
   id: "smartrecruiters",
   region: "ats",
@@ -81,22 +100,19 @@ export const smartrecruitersSource: JobSource = {
           .filter((p) => !seen.has(p.id) && seen.add(p.id))
           .map((p) => mapSmartRecruiters(p, b));
       },
-      async (jobs) => {
-        const limit = pLimit(4);
-        return Promise.all(
-          jobs.map((j) =>
-            limit(async () => {
-              const [slug, id] = j.externalId!.split(":");
-              try {
-                const d = await cached(`sr:${slug}:${id}`, () => fetchJson<SrDetail>(`${API}/${encodeURIComponent(slug)}/postings/${id}`));
-                return mapSmartRecruiters(d, { slug, name: j.company, domain: j.companyDomain ?? null });
-              } catch {
-                return j;
-              }
-            }),
-          ),
-        );
+      withDetails,
+    );
+  },
+  // Boards hold thousands of postings worldwide; the API filters to Pakistan server-side.
+  async latest(page) {
+    return latestBoards(
+      "smartrecruiters",
+      page,
+      async (b) => {
+        const data = await cached(`sr:${b.slug}:pk`, () => fetchJson<{ content: SrPosting[] }>(`${API}/${encodeURIComponent(b.slug)}/postings?limit=100&country=pk`));
+        return data.content.map((p) => mapSmartRecruiters(p, b));
       },
+      withDetails,
     );
   },
 };

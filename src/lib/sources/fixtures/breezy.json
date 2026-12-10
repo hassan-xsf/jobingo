@@ -1,0 +1,89 @@
+[
+ {
+  "id": "471c1732b7bb01",
+  "friendly_id": "471c1732b7bb01-admin-associate",
+  "name": "Admin Associate",
+  "url": "https://zameen.breezy.hr/p/471c1732b7bb01-admin-associate",
+  "published_date": "2026-11-25T07:44:51.232Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "id": "0d750744193b",
+   "country": {
+    "name": "Pakistan",
+    "id": "PK"
+   },
+   "city": "Lahore",
+   "primary": true,
+   "is_remote": false,
+   "name": "Lahore, PK"
+  },
+  "department": "Admin-Main",
+  "salary": "",
+  "company": {
+   "name": "Zameen Media Pvt. Ltd.",
+   "logo_url": null,
+   "friendly_id": "zameen",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "id": "0d750744193b",
+    "country": {
+     "name": "Pakistan",
+     "id": "PK"
+    },
+    "city": "Lahore",
+    "primary": true,
+    "is_remote": false,
+    "name": "Lahore, PK"
+   }
+  ]
+ },
+ {
+  "id": "8aa6d6e5e80301",
+  "friendly_id": "8aa6d6e5e80301-architect",
+  "name": "Architect",
+  "url": "https://zameen.breezy.hr/p/8aa6d6e5e80301-architect",
+  "published_date": "2026-01-24T05:25:34.080Z",
+  "type": {
+   "id": "fullTime",
+   "name": "Full-Time"
+  },
+  "location": {
+   "country": {
+    "name": "Pakistan",
+    "id": "PK"
+   },
+   "city": "Lahore",
+   "primary": true,
+   "is_remote": false,
+   "isOtherSelected": true,
+   "name": "Lahore, PK"
+  },
+  "department": "Architecture & Design",
+  "salary": "",
+  "company": {
+   "name": "Zameen Media Pvt. Ltd.",
+   "logo_url": null,
+   "friendly_id": "zameen",
+   "isMultipleLocationsEnabled": true
+  },
+  "locations": [
+   {
+    "country": {
+     "name": "Pakistan",
+     "id": "PK"
+    },
+    "city": "Lahore",
+    "primary": true,
+    "is_remote": false,
+    "isOtherSelected": true,
+    "name": "Lahore, PK",
+    "id": "853175bf97dd"
+   }
+  ]
+ }
+]

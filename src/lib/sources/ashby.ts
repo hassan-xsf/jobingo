@@ -1,4 +1,4 @@
-import { searchBoards, toDate, type Board } from "./ats-common";
+import { latestBoards, searchBoards, toDate, type Board } from "./ats-common";
 import type { JobSource, RawJob } from "./types";
 import { cached, detectJobType, fetchJson, stripHtml } from "./util";
 
@@ -56,5 +56,8 @@ export const ashbySource: JobSource = {
   kind: "free, public job-board API",
   async search(q) {
     return searchBoards("ashby", q, async (b) => (await ashbyBoard(b.slug)).map((j) => mapAshby(j, b)));
+  },
+  async latest(page) {
+    return latestBoards("ashby", page, async (b) => (await ashbyBoard(b.slug)).map((j) => mapAshby(j, b)));
   },
 };

@@ -1,6 +1,6 @@
 import { parseHTML } from "linkedom";
 import { cardToJob, extractJobs, type TabResult } from "./card-reader";
-import { city, enc, outside, sub, terms, where, type TabCfg } from "./tab-boards";
+import { city, enc, outside, slug, sub, terms, where, type TabCfg } from "./tab-boards";
 import type { JobSource, RawJob, Region, SourceQuery } from "./types";
 import { cached, fetchText, matchesQuery } from "./util";
 
@@ -93,19 +93,13 @@ export const HTML_BOARDS: HtmlBoard[] = [
     id: "jobz",
     name: "Jobz.pk",
     region: "pk",
+    // Cloudflare challenges every server fetch (WARP too); a real browser passes.
+    browserOnly: true,
     kind: "newspaper & online job ads, newest first",
     // Search is a POST form: read the newest ads (home + city page), our matcher filters.
     urls: (q) => (outside(q, ["pk"]) ? [] : ["https://www.jobz.pk/", ...(PK_CITY.test(city(q)) ? [`https://www.jobz.pk/jobs_in_${city(q)}/`] : [])]),
     latest: (n) => (n === 1 ? "https://www.jobz.pk/" : null),
     cfg: { link: "jobz\\.pk/.+_jobs-\\d+\\.html", company: ".cell2", location: ".cell_three a" },
-  }),
-  htmlBoard({
-    id: "jobsalert",
-    name: "JobsAlert.pk",
-    region: "pk",
-    kind: "government & newspaper job ads",
-    urls: (q) => (outside(q, ["pk"]) ? [] : terms(q).map((k) => `https://jobsalert.pk/?s=${enc(k)}`)),
-    cfg: { link: "jobsalert\\.pk/[a-z0-9-]+/\\d+$", company: "img.company-image", location: ".location" },
   }),
   htmlBoard({
     id: "njp",
@@ -258,6 +252,34 @@ export const HTML_BOARDS: HtmlBoard[] = [
     urls: (q) => (outside(q, ["pk"]) ? [] : terms(q).map((k) => `https://reliefweb.int/jobs?advanced-search=%28C182%29&search=${enc(k)}`)),
     latest: (n) => `https://reliefweb.int/jobs?advanced-search=%28C182%29${n > 1 ? `&page=${n - 1}` : ""}`,
     cfg: { link: "reliefweb\\.int/job/\\d+/", company: ".rw-entity-meta__tag-value--source", location: ".rw-entity-country-slug" },
+  }),
+  htmlBoard({
+    id: "trabajo",
+    name: "Trabajo.org Pakistan",
+    region: "pk",
+    kind: "aggregator of Pakistani company sites and boards, newest first",
+    urls: (q) => (outside(q, ["pk"]) ? [] : terms(q).map((k) => `https://pk.trabajo.org/jobs-${slug(k)}`)),
+    latest: (n) => `https://pk.trabajo.org/jobs${n > 1 ? `?page=${n}` : ""}`,
+    cfg: { link: "trabajo\\.org/job-\\d+-[0-9a-f]+" },
+  }),
+  htmlBoard({
+    id: "jobomas",
+    name: "Jobomas Pakistan",
+    region: "pk",
+    kind: "free classifieds job ads, newest first",
+    urls: (q) => (outside(q, ["pk"]) ? [] : ["https://pk.jobomas.com/Trabajo-Pais-Pakistan"]),
+    latest: (n) => `https://pk.jobomas.com/Trabajo-Pais-Pakistan${n > 1 ? `?pagina=${n}` : ""}`,
+    // The share link (wa.me) embeds the job URL encoded, so the pattern needs the literal "jobomas.com/".
+    cfg: { link: "jobomas\\.com/[a-z0-9_-]+_iid_\\d+$", title: "h3 a", company: "h3 + p", location: "dd" },
+  }),
+  htmlBoard({
+    id: "jobsbazaar",
+    name: "JobsBazaar.pk",
+    region: "pk",
+    kind: "government & newspaper job ads, newest first",
+    urls: (q) => (outside(q, ["pk"]) ? [] : ["https://www.jobsbazaar.pk/"]),
+    latest: (n) => (n === 1 ? "https://www.jobsbazaar.pk/" : null),
+    cfg: { link: "jobsbazaar\\.pk/job/[a-z0-9-]+", company: ".jb-org", location: ".jb-org + span" },
   }),
   htmlBoard({
     id: "jobbank",

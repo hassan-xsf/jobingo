@@ -2,16 +2,20 @@ import { arcSource, landingjobsSource, reedSource, simplyhiredSource, talentSour
 import { arbeitnowSource } from "./arbeitnow";
 import { ashbySource } from "./ashby";
 import { baytSource } from "./bayt";
+import { breezySource } from "./breezy";
 import { jobspressoSource, larajobsSource, nodeskSource, pythonorgSource, remotefirstSource, vuejobsSource } from "./feeds";
 import { greenhouseSource } from "./greenhouse";
 import { hnSource } from "./hn";
 import { HTML_BOARDS } from "./html-boards";
 import { leverSource } from "./lever";
 import { linkedinSource } from "./linkedin";
+import { PK_MORE } from "./pk-more";
 import { brightspyreSource, careerokaySource, rozeeSource } from "./pakistan";
 import { srSearchSource, workableSearchSource } from "./pk-apis";
 import { himalayasSource, jobicySource, weworkremotelySource, workingnomadsSource } from "./remote-feeds";
 import { remoteokSource } from "./remoteok";
+import { recruiteeSource } from "./recruitee";
+import { REMOTE_BOARDS } from "./remote-boards";
 import { remotiveSource } from "./remotive";
 import { simplifySource } from "./simplify";
 import { smartrecruitersSource } from "./smartrecruiters";
@@ -32,6 +36,7 @@ export const catalog = (indeed: JobSource): JobSource[] => [
   careerokaySource,
   workableSearchSource,
   srSearchSource,
+  ...PK_MORE,
   // Global
   linkedinSource,
   indeed,
@@ -51,6 +56,7 @@ export const catalog = (indeed: JobSource): JobSource[] => [
   jobspressoSource,
   nodeskSource,
   arcSource,
+  ...REMOTE_BOARDS,
   // Startups & tech
   ycSource,
   hnSource,
@@ -64,6 +70,8 @@ export const catalog = (indeed: JobSource): JobSource[] => [
   ashbySource,
   smartrecruitersSource,
   workableSource,
+  breezySource,
+  recruiteeSource,
   // Plain-HTML boards read by the generic card reader (Mustakbil, Jobz.pk, Job Bank…).
   ...HTML_BOARDS,
   // Real-browser boards: the extension opens these in background tabs.

@@ -63,6 +63,11 @@ export const himalayasSource: JobSource = {
   region: "remote",
   name: "Himalayas",
   kind: "free public API, remote only",
+  // Newest first, 20 a page.
+  async latest(n) {
+    const data = await fetchJson<{ jobs: HimalayasJob[] }>(`https://himalayas.app/jobs/api?limit=20&offset=${(n - 1) * 20}`);
+    return mapHimalayas(data.jobs ?? []);
+  },
   async search(q) {
     const jobs: RawJob[] = [];
     for (const term of terms(q.keywords).length ? terms(q.keywords) : ["software"]) {
@@ -120,6 +125,9 @@ export const jobicySource: JobSource = {
   region: "remote",
   name: "Jobicy",
   kind: "free public API, remote only",
+  async latest(n) {
+    return n === 1 ? mapJobicy((await cached("jobicy:latest", () => fetchJson<{ jobs: JobicyJob[] }>("https://jobicy.com/api/v2/remote-jobs?count=100"))).jobs ?? []) : [];
+  },
   async search(q) {
     // Tag search is loose, so our own keyword match runs after. Jobicy allows 1 request per second per IP.
     const jobs: RawJob[] = [];
@@ -172,19 +180,26 @@ export function parseWwrRss(xml: string): RawJob[] {
 
 const WWR_FEEDS = ["remote-programming-jobs", "remote-full-stack-programming-jobs", "remote-back-end-programming-jobs", "remote-front-end-programming-jobs", "remote-devops-sysadmin-jobs", "remote-design-jobs"];
 
+async function wwrAll(deadline?: number): Promise<RawJob[]> {
+  const jobs: RawJob[] = [];
+  for (const feed of ["remote-jobs", ...WWR_FEEDS.map((f) => `categories/${f}`)]) {
+    const xml = await cached(`wwr:${feed}`, () => fetchText(`https://weworkremotely.com/${feed}.rss`)).catch(() => "");
+    jobs.push(...parseWwrRss(xml).filter((g) => !jobs.some((j) => j.url === g.url)));
+    if (deadline && Date.now() > deadline) break;
+  }
+  return jobs;
+}
+
 export const weworkremotelySource: JobSource = {
   id: "weworkremotely",
   region: "remote",
   name: "We Work Remotely",
   kind: "public RSS, remote only",
+  async latest(n) {
+    return n === 1 ? wwrAll() : [];
+  },
   async search(q) {
-    const jobs: RawJob[] = [];
-    for (const feed of ["remote-jobs", ...WWR_FEEDS.map((f) => `categories/${f}`)]) {
-      const xml = await cached(`wwr:${feed}`, () => fetchText(`https://weworkremotely.com/${feed}.rss`)).catch(() => "");
-      jobs.push(...parseWwrRss(xml).filter((g) => !jobs.some((j) => j.url === g.url)));
-      if (q.deadline && Date.now() > q.deadline) break;
-    }
-    return jobs.filter((j) => matchesQuery(j, q)).slice(0, q.limit);
+    return (await wwrAll(q.deadline)).filter((j) => matchesQuery(j, q)).slice(0, q.limit);
   },
 };
 
@@ -221,13 +236,17 @@ export function mapWorkingNomads(jobs: NomadJob[]): RawJob[] {
   });
 }
 
+const nomads = async () => mapWorkingNomads(await cached("workingnomads", () => fetchJson<NomadJob[]>("https://www.workingnomads.com/api/exposed_jobs/")));
+
 export const workingnomadsSource: JobSource = {
   id: "workingnomads",
   region: "remote",
   name: "Working Nomads",
   kind: "free public API, remote only",
+  async latest(n) {
+    return n === 1 ? nomads() : [];
+  },
   async search(q) {
-    const feed = await cached("workingnomads", () => fetchJson<NomadJob[]>("https://www.workingnomads.com/api/exposed_jobs/"));
-    return mapWorkingNomads(feed).filter((j) => matchesQuery(j, q)).slice(0, q.limit);
+    return (await nomads()).filter((j) => matchesQuery(j, q)).slice(0, q.limit);
   },
 };

@@ -45,6 +45,9 @@ export const remoteokSource: JobSource = {
   region: "remote",
   name: "Remote OK",
   kind: "free public API, remote only",
+  async latest(n) {
+    return n === 1 ? mapRemoteOk(await cached("remoteok", () => fetchJson<RemoteOkJob[]>("https://remoteok.com/api"))) : [];
+  },
   async search(q) {
     const feed = await cached("remoteok", () => fetchJson<RemoteOkJob[]>("https://remoteok.com/api"));
     return mapRemoteOk(feed)

@@ -1,4 +1,5 @@
 import * as cheerio from "cheerio";
+import { sub } from "./tab-boards";
 import type { SourceQuery } from "./types";
 
 // Browser-safe module (bundled into the extension): no Node, env or DB imports here.
@@ -159,7 +160,9 @@ export function matchesQuery(job: Matchable, q: Pick<SourceQuery, "keywords" | "
   if (loc && !/^(remote|anywhere|worldwide)$/.test(loc)) {
     const jl = norm(job.location ?? "");
     // Remote jobs pass a location filter; otherwise any location token (city/state/country) must appear.
-    if (!remote && !loc.split(" ").some((t) => t.length > 1 && wordIn(` ${jl} `, t))) return false;
+    // "Lahore" satisfies "Pakistan": many boards list the city only.
+    const country = /^(pakistan|uae|united arab emirates|saudi arabia|india|uk|united kingdom|canada|australia|germany|usa|united states)$/.test(loc) ? sub(loc) : undefined;
+    if (!remote && !loc.split(" ").some((t) => t.length > 1 && wordIn(` ${jl} `, t)) && !(country && sub(job.location ?? "") === country)) return false;
   } else if (loc && !remote) return false;
   if (q.jobType && q.jobType !== "any") {
     const t = job.jobType && job.jobType !== "unknown" ? job.jobType : detectJobType(job.title, job.description);

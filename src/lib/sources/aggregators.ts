@@ -87,6 +87,10 @@ export const talentSource: JobSource = {
   name: "Talent.com",
   region: "global",
   kind: "logged-out search, picks the country site from your location (pk., ae., uk. …)",
+  // Pakistan's past-day jobs; later pages render only in the browser.
+  async latest(n) {
+    return n === 1 ? parseTalent(await fetchText("https://pk.talent.com/jobs?l=Pakistan&date=1"), "pk.talent.com") : [];
+  },
   async search(q) {
     const host = indeedHost(q.location).replace("indeed.com", "talent.com");
     // Talent ignores l=Remote; "remote" in the keywords works.

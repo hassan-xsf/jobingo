@@ -84,19 +84,25 @@ export function feedSource(o: {
         },
       ];
     });
+  const all = async (deadline?: number) => {
+    const jobs: RawJob[] = [];
+    for (const url of o.urls) {
+      const xml = await cached(`feed:${url}`, () => fetchText(url)).catch(() => "");
+      jobs.push(...toJobs(xml).filter((g) => !jobs.some((j) => j.url === g.url)));
+      if (deadline && Date.now() > deadline) break;
+    }
+    return jobs;
+  };
   return {
     id: o.id,
     name: o.name,
     region: o.region,
     kind: o.kind ?? "public RSS feed",
+    async latest(n) {
+      return n === 1 ? all() : [];
+    },
     async search(q) {
-      const jobs: RawJob[] = [];
-      for (const url of o.urls) {
-        const xml = await cached(`feed:${url}`, () => fetchText(url)).catch(() => "");
-        jobs.push(...toJobs(xml).filter((g) => !jobs.some((j) => j.url === g.url)));
-        if (q.deadline && Date.now() > q.deadline) break;
-      }
-      return jobs.filter((j) => matchesQuery(j, q)).slice(0, q.limit);
+      return (await all(q.deadline)).filter((j) => matchesQuery(j, q)).slice(0, q.limit);
     },
   };
 }

@@ -44,6 +44,9 @@ export const remotiveSource: JobSource = {
   region: "remote",
   name: "Remotive",
   kind: "free public API, remote only",
+  async latest(n) {
+    return n === 1 ? mapRemotive((await fetchJson<{ jobs: RemotiveJob[] }>("https://remotive.com/api/remote-jobs")).jobs ?? []) : [];
+  },
   async search(q) {
     // One request per keyword group (Remotive searches a single phrase); Remotive did the keyword matching.
     const groups = q.keywords.split(",").map((g) => g.trim()).filter(Boolean).slice(0, 3);

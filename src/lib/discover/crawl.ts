@@ -9,7 +9,14 @@ import { scoreNewJobs, serverMay } from "./index";
 /** Pages per board per run. Paging stops at the first page with nothing new, so this only bites on the first run. */
 const MAX_PAGES = 30;
 /** Boards that ban fast (Rozee 403s a busy IP): polled less often, fewer pages. */
-const GENTLE: Record<string, { everyMin: number; pages: number }> = { rozee: { everyMin: 15, pages: 3 } };
+const GENTLE: Record<string, { everyMin: number; pages: number }> = {
+  rozee: { everyMin: 15, pages: 3 },
+  linkedin: { everyMin: 10, pages: 20 },
+  remotive: { everyMin: 360, pages: 1 }, // its terms: at most ~4 calls a day
+  jobicy: { everyMin: 60, pages: 1 },
+  remoteok: { everyMin: 30, pages: 1 },
+  himalayas: { everyMin: 15, pages: 10 },
+};
 const BACKOFF_MS = 60 * 60_000;
 
 // shortcut: in-memory, so a worker restart forgets backoffs; fine for one worker, move to the DB with several.
@@ -39,7 +46,8 @@ export async function crawl(): Promise<{ boards: number; fresh: number; bySource
       for (let n = 1; n <= (GENTLE[s.id]?.pages ?? MAX_PAGES); n++) {
         const jobs = await s.latest!(n);
         // An empty newest page is a block page or a changed layout, never "no jobs today": show it in the run.
-        if (!jobs.length && n === 1) failed[s.id] = "newest page read 0 jobs (blocked, or the page layout changed)";
+        // ATS sources read a rotating slice of boards, filtered to Pakistan/remote: an empty slice is normal.
+        if (!jobs.length && n === 1 && s.region !== "ats") failed[s.id] = "newest page read 0 jobs (blocked, or the page layout changed)";
         if (!jobs.length) break;
         const fresh = (await upsertJobs(jobs)).filter((r) => r.isNew);
         bySource[s.id] = (bySource[s.id] ?? 0) + fresh.length;

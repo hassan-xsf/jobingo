@@ -31,6 +31,8 @@ assert.equal(slugToName("open-ai_labs"), "Open Ai Labs");
 // matchesQuery
 const job = { title: "Software Engineer Intern", description: "Work with React and TypeScript on our frontend platform.", location: "New York, NY", jobType: "unknown" };
 assert.equal(matchesQuery(job, { ...q, keywords: "software engineer intern" }), true);
+assert.equal(matchesQuery({ title: "Accountant", location: "Lahore" }, { ...q, keywords: "", location: "Pakistan" }), true, "city satisfies its country");
+assert.equal(matchesQuery({ title: "Accountant", location: "Dubai" }, { ...q, keywords: "", location: "Pakistan" }), false);
 assert.equal(matchesQuery(job, { ...q, keywords: "software engineer" }), true);
 assert.equal(matchesQuery(job, { ...q, keywords: "data scientist, software engineer" }), true, "OR groups");
 assert.equal(matchesQuery(job, { ...q, keywords: "data scientist" }), false);
