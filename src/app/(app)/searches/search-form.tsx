@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select } from "@/components/ui/input";
@@ -36,6 +36,15 @@ const PRESETS: { label: string; v: Partial<SearchValues> }[] = [
   { label: "Remote from Pakistan", v: { name: "Remote from Pakistan", keywords: "react developer, backend engineer, full stack developer", location: "", remoteOnly: true, jobType: "fulltime" } },
 ];
 
+const QUICK: { label: string; regions?: Region[]; all?: boolean }[] = [
+  { label: "Pakistan + Remote", regions: ["pk", "remote"] },
+  { label: "Pakistan only", regions: ["pk"] },
+  { label: "Remote only", regions: ["remote"] },
+  { label: "Pakistan + Remote + company pages", regions: ["pk", "remote", "ats"] },
+  { label: "All boards", all: true },
+  { label: "Clear", all: false },
+];
+
 /** `experience`: the level from the profile's years of experience, preselected on new searches. */
 export function SearchForm({ sources, initial, onDone, experience = "any" }: { sources: { id: string; name: string; kind: string; region: Region; ext: boolean }[]; initial?: SearchValues; onDone?: () => void; experience?: string }) {
   const blank: SearchValues = { ...EMPTY, experience, sources: sources.filter((s) => s.region === "pk").map((s) => s.id) };
@@ -44,6 +53,13 @@ export function SearchForm({ sources, initial, onDone, experience = "any" }: { s
   const [rev, setRev] = useState(0);
   // Unique per form: the new-search form and every row's edit form are on one page.
   const uid = `${v.id ?? "new"}-${rev}`;
+  // Checkboxes stay uncontrolled (form reset + FormData keep working); quick picks flip them directly.
+  const box = useRef<HTMLDivElement>(null);
+  const tick = (want: (r: Region) => boolean | undefined) =>
+    box.current?.querySelectorAll<HTMLInputElement>('input[name="sources"]').forEach((el) => {
+      const w = want(el.dataset.region as Region);
+      if (w !== undefined) el.checked = w;
+    });
   const apply = (p: Partial<SearchValues>) => {
     // "Remote from Pakistan" spans every board; the rest stay on the Pakistani ones.
     setV({ ...blank, ...(p.remoteOnly ? { sources: [] } : {}), ...p });
@@ -105,16 +121,32 @@ export function SearchForm({ sources, initial, onDone, experience = "any" }: { s
         </Field>
         <fieldset className="sm:col-span-2">
           <legend className="mb-1.5 text-xs font-medium text-muted">Sources (none checked = all {sources.length}; “ext” = searched by the Jobingo extension)</legend>
-          <div className="space-y-3">
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            <span className="self-center text-2xs text-subtle">Select:</span>
+            {QUICK.map((q) => (
+              <Button key={q.label} size="xs" variant="ghost" onClick={() => tick((r) => q.regions?.includes(r) ?? q.all)}>
+                {q.label}
+              </Button>
+            ))}
+          </div>
+          <div ref={box} className="space-y-3">
             {(Object.keys(REGIONS) as Region[]).map((r) => {
               const group = sources.filter((s) => s.region === r);
               return group.length ? (
                 <div key={r}>
-                  <p className="mb-1 text-2xs font-semibold uppercase tracking-wide text-subtle">{REGIONS[r]}</p>
+                  <p className="mb-1 flex items-center gap-2 text-2xs font-semibold uppercase tracking-wide text-subtle">
+                    {REGIONS[r]}
+                    <button type="button" className="font-normal normal-case text-accent hover:underline" onClick={() => tick((g) => (g === r ? true : undefined))}>
+                      all
+                    </button>
+                    <button type="button" className="font-normal normal-case text-accent hover:underline" onClick={() => tick((g) => (g === r ? false : undefined))}>
+                      none
+                    </button>
+                  </p>
                   <div className="grid gap-1.5 sm:grid-cols-3">
                     {group.map((s) => (
                       <label key={s.id} className="flex items-start gap-2 text-[13px]" title={s.kind}>
-                        <Checkbox name="sources" value={s.id} defaultChecked={v.sources.includes(s.id)} className="mt-0.5" />
+                        <Checkbox name="sources" value={s.id} data-region={r}defaultChecked={v.sources.includes(s.id)} className="mt-0.5" />
                         <span>
                           {s.name}
                           {s.ext ? <span className="ml-1 rounded border border-border px-1 text-[10px] text-subtle">ext</span> : null}
