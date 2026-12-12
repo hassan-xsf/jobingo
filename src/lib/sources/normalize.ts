@@ -56,6 +56,12 @@ export function guessJobType(title: string, description = ""): string {
   if (/\bcontract(or)?\b|\bfreelance\b/.test(t)) return "contract";
   if (/\bpart[- ]time\b/.test(t)) return "parttime";
   if (/\bfull[- ]time\b/.test(t)) return "fulltime";
+  // Whole text: boards put the employment terms and benefits at the end (40% of jobs had no type before this).
+  const d = description.slice(0, 20_000);
+  if (/\b(contract (role|position|basis|assignment)|fixed[- ]term|\d+[- ]months? contract)\b/i.test(d)) return "contract";
+  if (/\b(full[- ]?time|permanent (role|position|job|contract|employment|opportunity))\b/i.test(d)) return "fulltime";
+  // Salaried benefits come with permanent jobs.
+  if (/\b(401\(?k\)?|provident fund|gratuity|(health|medical) insurance|paid time off|annual (base )?salary|base salary|per annum)\b/i.test(d)) return "fulltime";
   return "unknown";
 }
 

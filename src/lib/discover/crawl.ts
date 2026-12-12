@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { MAX_AGE_DAYS } from "@/lib/pipeline/closed";
 import { eachLimit, type JobDef } from "@/lib/pipeline/run-job";
 import { SOURCES } from "@/lib/sources";
 import { linkUserJobs, upsertJobs } from "@/lib/sources/store";
@@ -19,6 +20,7 @@ const GENTLE: Record<string, { everyMin: number; pages: number }> = {
   pkcompanies: { everyMin: 60, pages: 1 },
 };
 const BACKOFF_MS = 60 * 60_000;
+export const tooOld = (postedAt: Date | null | undefined, now = Date.now()) => !!postedAt && now - postedAt.getTime() > MAX_AGE_DAYS * 86_400_000;
 
 // shortcut: in-memory, so a worker restart forgets backoffs; fine for one worker, move to the DB with several.
 const lastCrawl = new Map<string, number>();
@@ -45,12 +47,14 @@ export async function crawl(): Promise<{ boards: number; fresh: number; bySource
     lastCrawl.set(s.id, Date.now());
     try {
       for (let n = 1; n <= (GENTLE[s.id]?.pages ?? MAX_PAGES); n++) {
-        const jobs = await s.latest!(n);
+        const listed = await s.latest!(n);
         // An empty newest page is a block page or a changed layout, never "no jobs today": show it in the run.
         // ATS sources read a rotating slice of boards, filtered to Pakistan/remote: an empty slice is normal.
-        if (!jobs.length && n === 1 && s.region !== "ats") failed[s.id] = "newest page read 0 jobs (blocked, or the page layout changed)";
-        if (!jobs.length) break;
-        const fresh = (await upsertJobs(jobs)).filter((r) => r.isNew);
+        if (!listed.length && n === 1 && s.region !== "ats") failed[s.id] = "newest page read 0 jobs (blocked, or the page layout changed)";
+        if (!listed.length) break;
+        // Some feeds list their whole history (VueJobs: a third is over 45 days old): those would only be stored to be closed.
+        const jobs = listed.filter((j) => !tooOld(j.postedAt));
+        const fresh = jobs.length ? (await upsertJobs(jobs)).filter((r) => r.isNew) : [];
         bySource[s.id] = (bySource[s.id] ?? 0) + fresh.length;
         newIds.push(...fresh.map((r) => r.id));
         if (!fresh.length) break; // caught up with last run

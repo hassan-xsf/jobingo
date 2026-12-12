@@ -150,6 +150,7 @@ for (const [jobs, id] of [
 const wwr = parseWwrRss(text("weworkremotely.rss"));
 assert.ok(!wwr[0].title.includes(":") || wwr[0].company.length > 0, "company split off the title");
 assert.ok(!wwr.some((j) => /&lt;|&amp;/.test(j.description ?? "")), "entities decoded");
+assert.deepEqual(parseWwrRss('<item><title>Acme: Dev</title><link>https://weworkremotely.com/remote-jobs/acme-dev?utm_source=rss&amp;utm_campaign=x</link><pubDate>Mon, 07 Dec 2026 10:00:00 +0000</pubDate></item>').map((j) => j.url), ["https://weworkremotely.com/remote-jobs/acme-dev"], "utm query dropped");
 
 console.log("boards.check: fixtures OK");
 

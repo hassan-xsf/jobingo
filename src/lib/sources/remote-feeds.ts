@@ -153,7 +153,8 @@ export function parseWwrRss(xml: string): RawJob[] {
   return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].flatMap(([, item]) => {
     const full = unescape(tag(item, "title"));
     const at = full.indexOf(": ");
-    const link = tag(item, "link") || tag(item, "guid");
+    // Each category feed tags the same job with its own utm_campaign: drop the query so one job is one url.
+    const link = unescape(tag(item, "link") || tag(item, "guid")).split("?")[0];
     if (at < 1 || !/^https?:\/\//.test(link)) return [];
     const title = full.slice(at + 2).trim();
     const description = stripHtml(unescape(tag(item, "description")));

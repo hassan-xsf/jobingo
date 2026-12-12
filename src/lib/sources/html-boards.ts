@@ -293,6 +293,7 @@ export const HTML_BOARDS: HtmlBoard[] = [
     id: "jobgether",
     name: "Jobgether",
     region: "remote",
+    browserOnly: true, // 403s server IPs
     urls: (q) => terms(q).map((k) => `https://jobgether.com/search-offers?keywords=${enc(k)}`),
     cfg: { link: "jobgether\\.com/offer/", company: "img[alt]" },
   }),

@@ -107,7 +107,8 @@ try {
   assert.notEqual(hunza.id, pkWide.id, "same board, other city: its own row");
 
   // Crawler: a job just stored goes to every matching active search, without the search running.
-  const { matchNewJobs, crawlDue } = await import("@/lib/discover/crawl");
+  const { matchNewJobs, crawlDue, tooOld } = await import("@/lib/discover/crawl");
+  assert.ok(tooOld(new Date(Date.now() - 50 * 86_400_000)) && !tooOld(new Date()) && !tooOld(null), "crawler skips jobs past the close age, keeps undated");
   const [cs] = await db.insert(schema.searches).values({ userId: b.id, name: "crawl", keywords: "zeta courier", location: "Lahore" }).returning();
   const [cj] = await upsertJobs([{ source: "mustakbil", company: CO, title: "Zeta Courier", location: "Lahore, Pakistan", url: "https://www.mustakbil.com/jobs/job/999999991" }]);
   const [far] = await upsertJobs([{ source: "mustakbil", company: CO, title: "Zeta Courier", location: "Quetta", url: "https://www.mustakbil.com/jobs/job/999999992" }]);
