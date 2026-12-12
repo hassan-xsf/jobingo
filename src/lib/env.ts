@@ -24,5 +24,7 @@ export const env = {
   COLD_EMAIL: bool(process.env.COLD_EMAIL, false),
   /** http(s):// or socks5:// proxy for a second try when a board blocks the server's IP (prod: the VM's WARP). */
   FETCH_PROXY: process.env.FETCH_PROXY || null,
+  /** Optional free Jooble partner API key (jooble.org/api/about): adds the server-only "jooble-api" source. */
+  JOOBLE_API_KEY: process.env.JOOBLE_API_KEY ?? "",
   SERVER_SOURCES: (process.env.SERVER_SOURCES ?? "").split(",").map((s) => s.trim()).filter(Boolean),
 };
