@@ -63,12 +63,18 @@ const AUTOCOMPLETE: Record<string, FieldKey> = {
   url: "website",
 };
 
+/** Questions about someone else (who referred you, an emergency contact) or that only you can say: never filled or guessed. */
+const NOT_YOURS = /\breferr(ed|al|er|ing)\b.*\bname|\bname\b.*\breferr|who referred|employee.*\bname\b.*refer|pronunciation|pronounce|emergency contact/;
+export const leaveAlone = (label: string) => NOT_YOURS.test(norm(label));
+/** Self-ID, work authorization, links and questions about someone else: the user answers these, AI never guesses. */
+export const neverAi = (label: string, key: FieldKey | null, type?: string | null) => (!!key && NEVER_AI_KEYS.includes(key)) || isLinkField(label, key, type) || leaveAlone(label);
+
 /**
  * Order matters: specific before generic (e.g. sponsorship before work authorization, "first name" before "name").
  * A null key means "not a profile field" and stops the search (referral names, pronunciation, ...).
  */
 const RULES: [FieldKey | null, RegExp][] = [
-  [null, /\breferr(ed|al|er|ing)\b.*\bname|\bname\b.*\breferr|who referred|employee.*\bname\b.*refer|pronunciation|pronounce|emergency contact/],
+  [null, NOT_YOURS],
   ["resume", /\b(resume|résumé|cv)\b(?!.*cover)/],
   ["coverLetter", /cover ?letter/],
   ["needsSponsorship", /sponsor|visa (status|support)|h-?1b/],

@@ -1,4 +1,4 @@
-import { classifyField, pickOption, valueFor, type Bundle, type FieldKey } from "@/lib/apply/match";
+import { classifyField, DEMOGRAPHIC_KEYS, NEVER_AI_KEYS, pickOption, strongMatch, valueFor, type Bundle, type FieldKey } from "@/lib/apply/match";
 import { DEFAULTS, getSettings, type ExtSettings } from "./settings";
 
 /** Read once per page and kept fresh, so the MutationObserver never waits on storage. */
@@ -19,8 +19,9 @@ chrome.storage.onChanged.addListener((c: Record<string, { newValue?: unknown }>,
 
 /**
  * Fills application forms from the Jobingo profile. Order per field: profile/facts (free) → answer bank + ONE batched
- * AI call on the server for everything left. Never submits: the user reviews and clicks submit. On submit, what the
- * user actually sent is learned back into the answer bank.
+ * AI call on the server for everything left. The Fill button never submits: the user reviews and clicks submit.
+ * Only "Auto apply all" tabs submit, after a countdown the user can cancel (and never while the server runs DRY_RUN).
+ * On submit, answers the user typed or changed are learned back into the answer bank.
  */
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -28,7 +29,7 @@ type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 interface Field {
   /** Single control, or every radio in a group. */
   els: Control[];
-  kind: "text" | "textarea" | "select" | "radio" | "file" | "combobox" | "checkbox";
+  kind: "text" | "textarea" | "select" | "radio" | "file" | "combobox" | "checkbox" | "checkboxes";
   label: string;
   key: FieldKey | null;
   options: string[];
@@ -37,11 +38,13 @@ interface Field {
 
 interface BundleRes extends Bundle {
   cvs: { id: number; label: string }[];
+  /** Server runs with DRY_RUN: Auto apply all stops before Submit. */
+  dryRun?: boolean;
 }
 
 const ATS_HOSTS = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|smartrecruiters\.com|workable\.com)$|^smartapply\.indeed\.com$/;
 /** Self-ID questions: never sent to AI; without a saved fact we choose "decline" (or leave it to the user). */
-const DEMOGRAPHIC = new Set<FieldKey>(["gender", "ethnicity", "veteran", "disability", "pronouns"]);
+const DEMOGRAPHIC = new Set<FieldKey>(DEMOGRAPHIC_KEYS);
 const PROFILE_KEYS = new Set<FieldKey>(["firstName", "lastName", "fullName", "email", "phone", "location", "city", "country", "linkedin", "github", "portfolio", "website", "resume"]);
 
 // ── messaging ──────────────────────────────────────────────────────────────
@@ -119,6 +122,7 @@ function optionLabel(r: HTMLInputElement): string {
 export function collectFields(root: ParentNode = document): Field[] {
   const out: Field[] = [];
   const radios = new Map<string, HTMLInputElement[]>();
+  const boxes = new Map<unknown, HTMLInputElement[]>();
   const controls = root.querySelectorAll<Control>("input, select, textarea");
   for (const el of controls) {
     if (el.disabled || el.closest("#jobingo-widget-host")) continue;
@@ -131,10 +135,16 @@ export function collectFields(root: ParentNode = document): Field[] {
       radios.set(k, [...(radios.get(k) ?? []), el]);
       continue;
     }
+    if (el instanceof HTMLInputElement && type === "checkbox") {
+      // One question = boxes sharing a name, or (Ashby) boxes with their own names inside one fieldset.
+      const box = el.closest("fieldset, [role=group]");
+      const k = box && box.querySelectorAll("input[type=checkbox]").length > 1 ? box : el.name || el;
+      boxes.set(k, [...(boxes.get(k) ?? []), el]);
+      continue;
+    }
     const label = labelFor(el);
     const kind: Field["kind"] =
       el instanceof HTMLSelectElement ? "select" : el instanceof HTMLTextAreaElement ? "textarea" : type === "file" ? "file" : type === "checkbox" ? "checkbox" : el.getAttribute("role") === "combobox" ? "combobox" : "text";
-    if (kind === "checkbox") continue; // consent / acknowledgement boxes are the user's call
     const options = el instanceof HTMLSelectElement ? [...el.options].map((o) => clean(o.text)).filter(Boolean) : [];
     out.push({
       els: [el],
@@ -148,7 +158,14 @@ export function collectFields(root: ParentNode = document): Field[] {
   for (const group of radios.values()) {
     const label = radioGroupLabel(group);
     const options = group.map(optionLabel);
-    out.push({ els: group, kind: "radio", label, options, required: group.some((r) => r.required), key: classifyField({ label, name: group[0].name, options }) });
+    out.push({ els: group, kind: "radio", label, options, required: group.some((r) => r.required) || /\*\s*$/.test(label), key: classifyField({ label, name: group[0].name, options }) });
+  }
+  for (const group of boxes.values()) {
+    // A lone box (consent, "I am over 18") is never ticked for you: it's only marked when required.
+    const single = group.length === 1;
+    const label = single ? clean(labelFor(group[0])) || radioGroupLabel(group) : radioGroupLabel(group);
+    const raw = single ? group[0].closest("label")?.textContent ?? label : label;
+    out.push({ els: group, kind: single ? "checkbox" : "checkboxes", label, options: single ? [] : group.map(optionLabel), required: group.some((r) => r.required) || /\*/.test(raw), key: single ? null : classifyField({ label, options: group.map(optionLabel) }) });
   }
   return out.filter((f) => f.label || f.key);
 }
@@ -166,7 +183,7 @@ function setNative(el: Control, value: string, blur = true) {
 const comboValue = (el: Control) => clean(el.closest("[class*=control]")?.querySelector("[class*=single-value], [class*=singleValue], [class*=multi-value], [class*=multiValue]")?.textContent);
 
 const isEmpty = (f: Field) =>
-  f.kind === "combobox" ? !comboValue(f.els[0]) && !clean(f.els[0].value) : f.kind === "radio" ? !f.els.some((r) => (r as HTMLInputElement).checked) : f.kind === "file" ? !(f.els[0] as HTMLInputElement).files?.length : f.kind === "select" ? (f.els[0] as HTMLSelectElement).selectedIndex <= 0 || !clean((f.els[0] as HTMLSelectElement).value) : !clean(f.els[0].value);
+  f.kind === "checkbox" || f.kind === "checkboxes" ? !f.els.some((r) => (r as HTMLInputElement).checked) : f.kind === "combobox" ? !comboValue(f.els[0]) && !clean(f.els[0].value) : f.kind === "radio" ? !f.els.some((r) => (r as HTMLInputElement).checked) : f.kind === "file" ? !(f.els[0] as HTMLInputElement).files?.length : f.kind === "select" ? (f.els[0] as HTMLSelectElement).selectedIndex <= 0 || !clean((f.els[0] as HTMLSelectElement).value) : !clean(f.els[0].value);
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -221,10 +238,11 @@ async function readComboOptions(el: HTMLInputElement): Promise<string[]> {
 }
 
 /** react-select & co: open and pick from the full list; else type to filter (async lists), then pick. */
-async function fillCombobox(el: HTMLInputElement, value: string): Promise<boolean> {
+async function fillCombobox(el: HTMLInputElement, value: string, key: FieldKey | null): Promise<boolean> {
   const tryPick = (opts: HTMLElement[]) => {
-    const pick = pickOption(value, opts.map((o) => clean(o.textContent)));
-    const hit = opts.find((o) => clean(o.textContent) === pick);
+    // Only the same thing, never a shared word ("University of X" for "Y University").
+    const pick = pickOption(value, opts.map((o) => clean(o.textContent)), key);
+    const hit = pick && strongMatch(value, pick) ? opts.find((o) => clean(o.textContent) === pick) : undefined;
     hit?.click();
     return !!hit;
   };
@@ -242,8 +260,14 @@ async function fillCombobox(el: HTMLInputElement, value: string): Promise<boolea
 
 /** Fill one field with a value. Returns true if something was set. */
 async function apply(f: Field, value: string): Promise<boolean> {
+  if (f.kind === "checkbox") return false;
+  if (f.kind === "checkboxes") {
+    const picks = value.split(/[,;|\n]/).map((v) => pickOption(v.trim(), f.options, f.key)).filter((p): p is string => !!p);
+    for (const p of new Set(picks)) if (!(f.els[f.options.indexOf(p)] as HTMLInputElement).checked) (f.els[f.options.indexOf(p)] as HTMLInputElement).click();
+    return picks.length > 0;
+  }
   if (f.kind === "radio") {
-    const pick = pickOption(value, f.options);
+    const pick = pickOption(value, f.options, f.key);
     const idx = pick ? f.options.indexOf(pick) : -1;
     if (idx < 0) return false;
     (f.els[idx] as HTMLInputElement).click();
@@ -251,19 +275,20 @@ async function apply(f: Field, value: string): Promise<boolean> {
   }
   if (f.kind === "select") {
     const sel = f.els[0] as HTMLSelectElement;
-    const pick = pickOption(value, [...sel.options].map((o) => clean(o.text)));
+    const pick = pickOption(value, [...sel.options].map((o) => clean(o.text)), f.key);
     const opt = [...sel.options].find((o) => clean(o.text) === pick);
     if (!opt) return false;
     setNative(sel, opt.value);
     return true;
   }
-  if (f.kind === "combobox") return fillCombobox(f.els[0] as HTMLInputElement, value);
+  if (f.kind === "combobox") return fillCombobox(f.els[0] as HTMLInputElement, value, f.key);
   setNative(f.els[0], value);
   return true;
 }
 
 function mark(f: Field, state: "filled" | "missing") {
-  for (const el of f.kind === "radio" ? f.els.slice(0, 1).map((e) => e.closest("fieldset") ?? e.parentElement ?? e) : f.els) {
+  const group = f.kind === "radio" || f.kind === "checkboxes";
+  for (const el of group ? f.els.slice(0, 1).map((e) => e.closest("fieldset") ?? e.parentElement ?? e) : f.kind === "checkbox" ? f.els.map((e) => e.closest("label") ?? e) : f.els) {
     (el as HTMLElement).style.outline = state === "filled" ? "2px solid #34d399" : "2px solid #f59e0b";
     (el as HTMLElement).style.outlineOffset = "2px";
     (el as HTMLElement).dataset.jobingo = state;
@@ -308,39 +333,78 @@ function jobContext(): { title: string; company: string; location: string; descr
 let bundle: BundleRes | null = null;
 let filledOnce = false;
 let filling = false;
+/** What Jobingo put in each control, so on submit only answers the user typed or changed are learned as theirs. */
+const autoFilled = new WeakMap<Element, string>();
+
+async function loadBundle(): Promise<string | null> {
+  if (bundle) return null;
+  const r = await api<BundleRes & { error?: string }>("bundle");
+  if (!r?.ok) return r?.data?.error ?? "Sign in from the Jobingo popup first";
+  bundle = r.data;
+  return null;
+}
+
+/** The Jobingo job this tab was opened for (Apply button, Open and fill, Auto apply all), if any. */
+let tabJobId: number | null | undefined;
+const getTabJob = async () => (tabJobId ??= ((await send<never>({ type: "tabJob" }).catch(() => null)) as { jobId?: number } | null)?.jobId ?? null);
+
+/** "2026-12-01" if the user already applied to this job (asked once per page). */
+let appliedOn: string | null | undefined;
+async function alreadyApplied(): Promise<string | null> {
+  if (appliedOn !== undefined) return appliedOn;
+  const jobId = await getTabJob();
+  const r = await api<{ appliedAt: string | null }>(`applied?url=${encodeURIComponent(location.href)}${jobId ? `&jobId=${jobId}` : ""}`);
+  appliedOn = r?.ok && r.data.appliedAt ? new Date(r.data.appliedAt).toLocaleDateString() : null;
+  return appliedOn;
+}
+
+export interface FillResult {
+  filled: number;
+  missing: number;
+  note?: string;
+  error?: string;
+}
+
+const describeFill = (r: FillResult) =>
+  r.error && !r.filled
+    ? r.error
+    : `${r.note ? `${r.note} ` : ""}Filled ${r.filled} field${r.filled === 1 ? "" : "s"}${r.missing ? `, ${r.missing} need you (amber)` : ""}. Review, then submit yourself.`;
 
 export async function fillPage(): Promise<string> {
-  if (filling) return "Already filling";
+  return describeFill(await fillFrame());
+}
+
+/** Fill this frame. Frames without a form answer at once (no server calls), so the background can ask every frame. */
+async function fillFrame(): Promise<FillResult> {
+  if (filling) return { filled: 0, missing: 0, error: "Already filling" };
+  if (window.top !== window && collectFields().length < 2) return { filled: 0, missing: 0 };
   filling = true;
   try {
-    if (!bundle) {
-      const r = await api<BundleRes & { error?: string }>("bundle");
-      if (!r?.ok) return r?.data?.error ?? "Sign in from the Jobingo popup first";
-      bundle = r.data;
-    }
+    const err = await loadBundle();
+    if (err) return { filled: 0, missing: 0, error: err };
     const b = bundle!;
+    const on = await alreadyApplied();
+    const note = on ? `You applied to this on ${on}.` : undefined;
     const fields = collectFields().filter(isEmpty);
     const job = jobContext();
     let filled = 0;
     const unknown: Field[] = [];
+    const done = (f: Field) => {
+      filled++;
+      mark(f, "filled");
+      autoFilled.set(f.els[0], currentValue(f));
+    };
     for (const f of fields) {
+      if (f.kind === "checkbox") continue; // consent / acknowledgement boxes are the user's call (marked below if required)
       if (f.kind === "file") {
-        if (f.key === "resume" && settings.attachCv && (await attachCv(f.els[0] as HTMLInputElement, job))) {
-          filled++;
-          mark(f, "filled");
-        }
+        if (f.key === "resume" && settings.attachCv && (await attachCv(f.els[0] as HTMLInputElement, job))) done(f);
         continue;
       }
-      const v = f.key ? valueFor(f.key, b) : null;
-      if (v && (await apply(f, v))) {
-        filled++;
-        mark(f, "filled");
-      } else if (f.key && DEMOGRAPHIC.has(f.key)) {
-        if (await apply(f, "Decline to answer")) {
-          filled++;
-          mark(f, "filled");
-        } else if (f.required) mark(f, "missing");
-      } else if (f.label) unknown.push(f);
+      const v = f.key ? valueFor(f.key, b, { label: f.label, jobLocation: job.location }) : null;
+      if (v && (await apply(f, v))) done(f);
+      else if (f.key && DEMOGRAPHIC.has(f.key)) {
+        if (await apply(f, "Decline to answer")) done(f);
+      } else if (f.label && !(f.key && NEVER_AI_KEYS.includes(f.key))) unknown.push(f);
     }
     // Comboboxes hide their options until opened; read them so the AI must pick a real one.
     for (const f of unknown) if (f.kind === "combobox" && !f.options.length) f.options = await readComboOptions(f.els[0] as HTMLInputElement);
@@ -348,24 +412,26 @@ export async function fillPage(): Promise<string> {
       const r = await api<{ answers: Record<string, string> }>("answer", "POST", {
         questions: unknown.slice(0, 60).map((f) => ({ question: f.label, type: f.kind, options: f.options.length ? f.options : undefined })),
         job,
-        noAi: !settings.useAi || auto, // auto apply submits unseen, so it asks the person instead of guessing
+        // Auto apply submits unseen, so it asks the person instead of guessing.
+        noAi: !settings.useAi || auto,
       });
       const answers = r?.ok ? r.data.answers : {};
       for (const f of unknown) {
         const v = answers[f.label];
-        if (v && (await apply(f, v))) {
-          filled++;
-          mark(f, "filled");
-        } else if (f.required) mark(f, "missing");
+        if (v && (await apply(f, v))) done(f);
       }
     }
     filledOnce = true;
-    const missing = document.querySelectorAll('[data-jobingo="missing"]').length;
-    return `Filled ${filled} field${filled === 1 ? "" : "s"}${missing ? `, ${missing} need you (amber)` : ""}. Review, then submit yourself.`;
+    // Everything required that is still empty, counted fresh (not stale marks from an earlier fill).
+    const need = collectFields().filter((f) => f.required && isEmpty(f));
+    for (const f of need) mark(f, "missing");
+    return { filled, missing: need.length, note };
   } finally {
     filling = false;
   }
 }
+// The background asks every frame of a tab through this (embedded forms live in iframes).
+(globalThis as { __jobingoFill?: () => Promise<FillResult> }).__jobingoFill = fillFrame;
 
 let attachedCvId: number | null = null;
 
@@ -387,10 +453,8 @@ async function attachCv(input: HTMLInputElement, job: { title: string; descripti
 // ── learn from what the user submitted ─────────────────────────────────────
 
 function currentValue(f: Field): string {
-  if (f.kind === "radio") {
-    const i = f.els.findIndex((r) => (r as HTMLInputElement).checked);
-    return i >= 0 ? f.options[i] : "";
-  }
+  if (f.kind === "radio" || f.kind === "checkboxes") return f.options.filter((_, i) => (f.els[i] as HTMLInputElement).checked).join(", ");
+  if (f.kind === "checkbox") return (f.els[0] as HTMLInputElement).checked ? "Yes" : "";
   if (f.kind === "select") {
     const s = f.els[0] as HTMLSelectElement;
     return s.selectedIndex > 0 ? clean(s.options[s.selectedIndex].text) : "";
@@ -402,10 +466,12 @@ function currentValue(f: Field): string {
 let reported = false;
 
 /** Reads the form now (it disappears once sent) and returns the function that learns the answers and records the application. */
-function snapshot() {
+function snapshot(status: "submitted" | "filled" = "submitted", dryRun = false) {
   const fields = collectFields();
+  const typed = (f: Field) => autoFilled.get(f.els[0]) !== currentValue(f);
+  // Only what the user typed or changed is theirs; what Jobingo filled already lives in the profile / answer bank.
   const pairs = fields
-    .filter((f) => f.label && f.kind !== "file" && !(f.key && PROFILE_KEYS.has(f.key)))
+    .filter((f) => f.label && f.kind !== "file" && f.kind !== "checkbox" && !(f.key && PROFILE_KEYS.has(f.key)) && typed(f))
     .map((f) => ({ question: f.label, answer: currentValue(f) }))
     .filter((p) => p.answer);
   const job = jobContext();
@@ -413,21 +479,27 @@ function snapshot() {
     url: location.href,
     title: job.title.slice(0, 300),
     company: job.company.slice(0, 200),
-    status: "submitted",
+    status,
+    dryRun,
     cvId: attachedCvId,
+    jobId: tabJobId ?? undefined,
     fields: fields
       .filter((f) => f.kind !== "file")
-      .map((f) => ({ label: f.label.slice(0, 500), value: currentValue(f).slice(0, 5000), source: f.key && PROFILE_KEYS.has(f.key) ? "profile" : "bank" }))
+      .map((f) => ({ label: f.label.slice(0, 500), value: currentValue(f).slice(0, 5000), source: f.key && PROFILE_KEYS.has(f.key) ? "profile" : typed(f) ? "user" : "auto" }))
       .slice(0, 200),
   };
   return () => {
-    if (pairs.length) void api("answers", "POST", { pairs: pairs.slice(0, 100) });
+    if (pairs.length && !dryRun) void api("answers", "POST", { pairs: pairs.slice(0, 100) });
     void api("applications", "POST", body);
   };
 }
 
 function onSubmit() {
-  if (auto || !filledOnce || reported) return;
+  if (auto) {
+    if (held) record(); // auto apply paused: the person submits it themselves
+    return;
+  }
+  if (!filledOnce || reported) return;
   reported = true;
   void chrome.runtime.sendMessage({ type: "submitted" });
   snapshot()();
@@ -445,18 +517,23 @@ document.addEventListener(
 
 // ── auto apply: this tab was opened by "Auto apply all", so drive it to the end (fill, submit, report) ───
 // Questions the answer bank doesn't know are never guessed: the person is asked in the banner, and what they type is learned.
+// It submits only after a countdown listing the answers (Settings: "Pause before submit", on by default) that the
+// person can cancel, never with a required or invalid field left, and never while the server runs DRY_RUN.
 
 let auto = false;
 let done = false;
 let inForm = false;
 let submitEvt = false;
 let recorded = false;
+let held = false;
+let countdownAt = 0;
 let pending: (() => void) | null = null;
 let pendingAt = 0;
 let lastAct = 0;
 let lastAsk = "";
 const startedAt = Date.now();
 const tried = new Set<string>();
+const PAUSE_MS = 10_000;
 
 const FINAL = /^(submit|send application|apply(?! with)|finish|complete application|confirm)/i;
 const NEXT = /^(next|continue|save (and|&) continue|review|proceed)/i;
@@ -483,25 +560,51 @@ document.addEventListener(
   true,
 );
 
-function finish(reason?: string) {
+function finish(reason?: string, linger?: number) {
   done = true;
-  void send({ type: "autoDone", reason });
+  void send({ type: "autoDone", reason, linger });
 }
 
-function banner(text: string) {
+/** What would stop the submit: a control the browser or page marks invalid, or a required question still empty. */
+function firstBlocker(): string | null {
+  const fields = collectFields();
+  for (const el of document.querySelectorAll<Control>("input, select, textarea")) {
+    if (el.disabled || el.type === "hidden" || el.closest("#jobingo-widget-host, #jobingo-auto") || (!visible(el) && el.type !== "file")) continue;
+    if (el.matches(":invalid") || el.getAttribute("aria-invalid") === "true") return fields.find((f) => f.els.includes(el))?.label || labelFor(el) || el.name || "a required field";
+  }
+  return fields.find((f) => f.required && isEmpty(f))?.label ?? null;
+}
+
+function banner(text: string, answers?: string[]) {
   let el = document.getElementById("jobingo-auto");
   if (!el) {
     el = document.createElement("div");
     el.id = "jobingo-auto";
-    el.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;gap:10px;align-items:center;max-width:90vw;padding:8px 12px;border-radius:10px;background:#0c0c0c;color:#f0f0f2;border:1px solid #34d399;font:13px/1.35 system-ui,sans-serif;box-shadow:0 10px 28px -8px rgba(0,0,0,.6)";
-    const skip = document.createElement("button");
-    skip.textContent = "Skip job";
-    skip.style.cssText = "all:unset;cursor:pointer;padding:3px 9px;border-radius:999px;background:#242427;font-weight:600";
-    skip.onclick = () => finish("skipped by you");
-    el.append(document.createElement("span"), skip);
+    el.setAttribute("role", "status");
+    el.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;flex-wrap:wrap;gap:10px;align-items:center;max-width:min(640px,92vw);padding:8px 12px;border-radius:10px;background:#0c0c0c;color:#f0f0f2;border:1px solid #34d399;font:13px/1.35 system-ui,sans-serif;box-shadow:0 10px 28px -8px rgba(0,0,0,.6)";
+    const btn = (label: string, onclick: () => void) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.style.cssText = "all:unset;cursor:pointer;padding:3px 9px;border-radius:999px;background:#242427;font-weight:600";
+      b.onclick = onclick;
+      return b;
+    };
+    const cancel = btn("Cancel submit", () => {
+      held = true;
+      countdownAt = 0;
+      banner("paused. Review the form and submit it yourself when ready, or skip this job.");
+    });
+    cancel.id = "jobingo-cancel";
+    const list = document.createElement("ul");
+    list.style.cssText = "flex-basis:100%;margin:0;padding:6px 0 0 16px;max-height:40vh;overflow:auto;font-size:12px;color:#a3a3aa";
+    el.append(document.createElement("span"), cancel, btn("Skip job", () => finish("skipped by you")), list);
     document.documentElement.append(el);
   }
-  el.firstElementChild!.textContent = `Jobingo: ${text}`;
+  el.querySelector("span")!.textContent = `Jobingo: ${text}`;
+  (el.querySelector("#jobingo-cancel") as HTMLElement).hidden = !answers;
+  const list = el.querySelector("ul")!;
+  list.hidden = !answers?.length;
+  list.replaceChildren(...(answers ?? []).map((a) => Object.assign(document.createElement("li"), { textContent: a })));
 }
 
 /** One step of the driver, every 1.5s. Waits (never clicks twice) while the page reacts or the person answers. */
@@ -515,13 +618,13 @@ async function autoTick() {
   }
   const now = Date.now();
   const top = window.top === window;
-  if (pending) {
-    if (submitEvt || SENT.test(document.body.innerText) || (!collectFields().length && now - pendingAt > 2000)) {
+  if (pending || held) {
+    if (submitEvt || SENT.test(document.body.innerText) || (pending && !collectFields().length && now - pendingAt > 2000)) {
       record();
       done = true;
       banner("submitted, next job in a moment");
       void send({ type: "autoDone" });
-    } else if (now - pendingAt > 12_000) banner("couldn't confirm the submit. Check the form (captcha? missing answer?) and submit it yourself, or skip.");
+    } else if (pending && now - pendingAt > 12_000) banner("couldn't confirm the submit. Check the form (captcha? missing answer?) and submit it yourself, or skip.");
     return;
   }
   if ([...document.querySelectorAll("input[type=password]")].some(visible)) return void banner("sign in to continue, then I'll pick up.");
@@ -542,30 +645,50 @@ async function autoTick() {
     else banner("looking for the application form");
     return;
   }
+  const on = await alreadyApplied();
+  if (on) return finish(`already applied on ${on}`);
   if (!findBtn(FINAL) && findBtn(NEXT)) return finish("multi-step application"); // several steps are left to the person
-  const fresh = fields.filter((f) => isEmpty(f) && !tried.has(f.label));
+  const fresh = fields.filter((f) => isEmpty(f) && f.kind !== "checkbox" && !tried.has(f.label));
   if (fresh.length) {
     banner("filling");
     await fillPage();
     for (const f of fresh) tried.add(f.label);
     return;
   }
-  const need = collectFields().filter((f) => f.required && isEmpty(f));
-  if (need.length) {
-    banner(`needs your answer: "${need[0].label.slice(0, 80)}"${need.length > 1 ? ` (+${need.length - 1} more)` : ""}. Fill it in and I'll continue.`);
-    if (lastAsk !== need[0].label) need[0].els[0].scrollIntoView({ block: "center" });
-    lastAsk = need[0].label;
+  const block = firstBlocker();
+  if (block) {
+    countdownAt = 0;
+    banner(`needs your answer: "${block.slice(0, 80)}". Fill it in and I'll continue.`);
+    if (lastAsk !== block) fields.find((f) => f.label === block)?.els[0].scrollIntoView({ block: "center" });
+    lastAsk = block;
     return;
   }
   if (now - lastAct < 3000) return;
   const fin = findBtn(FINAL);
-  if (fin) {
-    lastAct = now;
-    pending = snapshot();
-    pendingAt = now;
-    banner("submitting");
-    fin.click();
-  } else if (now - lastAct > 60_000 && now - startedAt > 60_000) finish("no submit button found");
+  if (!fin) {
+    if (now - lastAct > 60_000 && now - startedAt > 60_000) finish("no submit button found");
+    return;
+  }
+  const answers = collectFields()
+    .filter((f) => f.kind !== "file" && currentValue(f))
+    .map((f) => `${f.label.slice(0, 60)}: ${currentValue(f).slice(0, 80)}`);
+  await loadBundle();
+  if (bundle?.dryRun) {
+    // The server runs with DRY_RUN: everything up to the click, never the click.
+    snapshot("filled", true)();
+    banner("dry run: would submit now. Nothing was sent (the server runs with DRY_RUN).", answers);
+    (document.getElementById("jobingo-cancel") as HTMLElement).hidden = true;
+    return finish("dry run: filled, not submitted", 8000);
+  }
+  if (settings.pauseBeforeSubmit) {
+    countdownAt ||= now + PAUSE_MS;
+    if (now < countdownAt) return banner(`submitting in ${Math.ceil((countdownAt - now) / 1000)}s. Check the answers below.`, answers);
+  }
+  lastAct = now;
+  pending = snapshot();
+  pendingAt = now;
+  banner("submitting");
+  fin.click();
 }
 
 void send({ type: "autoMode" }).then((r) => {
@@ -634,7 +757,8 @@ function mountWidget() {
     msg.textContent = "Working…";
     msg.textContent = await fn().catch((e: unknown) => String(e));
   };
-  root.getElementById("f")!.addEventListener("click", () => run(fillPage));
+  // Through the background, so a form embedded in an iframe (Greenhouse on a company site) is filled too.
+  root.getElementById("f")!.addEventListener("click", () => run(async () => String(((await send({ type: "fillAll" })) as { text?: string })?.text ?? "Could not fill")));
   root.getElementById("s")!.addEventListener("click", () => run(saveJob));
   root.querySelector(".x")!.addEventListener("click", () => host.remove());
   document.documentElement.appendChild(host);

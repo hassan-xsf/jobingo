@@ -1,7 +1,8 @@
 ﻿/**
  * End-to-end: real /api/ext logic (real DB, AI_MOCK) behind a tiny HTTP server, the built extension loaded in Chromium.
  * Fills a local fixture form (and submits only that local fixture), then fills a real public Lever form WITHOUT submitting.
- *   node extension/build.mjs && npx tsx extension/test/e2e.ts [--real-url <application url>]
+ *   node extension/build.mjs && npx tsx extension/test/e2e.ts [--real-url <application url>] [--offline]
+ * --offline skips the parts that reach real sites (browser discovery, the public Lever form).
  */
 process.env.AI_MOCK = "true";
 import assert from "node:assert/strict";
@@ -9,7 +10,7 @@ import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { chromium } from "playwright";
 
 const { db, schema, sqlClient } = await import("@/db");
@@ -22,9 +23,11 @@ const { BROWSER_UA } = await import("@/lib/sources/util");
   const { SOURCES } = await import("@/lib/sources");
   assert.deepEqual(BROWSER_SOURCES.map((s) => s.id), SOURCES.map((s) => s.id).filter((id) => id !== "ats-search"));
 }
+let dryRun = false;
 const routes = {
   "GET /api/ext/me": (u: number) => ({ id: u, username: "e2e" }),
-  "GET /api/ext/bundle": (u: number) => import("@/lib/ext/api").then((m) => m.getBundle(u)),
+  "GET /api/ext/bundle": (u: number) => import("@/lib/ext/api").then(async (m) => ({ ...(await m.getBundle(u)), dryRun })),
+  "GET /api/ext/applied": (u: number, _b: unknown, q: URLSearchParams) => import("@/lib/ext/api").then((m) => m.appliedBefore(u, q.get("url") ?? "", Number(q.get("jobId")) || null)),
   "POST /api/ext/pick-cv": (u: number, b: { title: string; description: string }) => import("@/lib/cv/pick").then((m) => m.pickCv(u, b)).then((pick) => ({ pick })),
   "POST /api/ext/answer": (u: number, b: unknown) => import("@/lib/ext/api").then(async (m) => ({ answers: await m.answerQuestions(u, m.answerInput.parse(b)) })),
   "POST /api/ext/answers": (u: number, b: unknown) => import("@/lib/ext/api").then(async (m) => ({ saved: await m.saveUserAnswers(u, m.answersInput.parse(b).pairs) })),
@@ -33,11 +36,15 @@ const routes = {
   "GET /api/ext/queue": (u: number) => import("@/lib/ext/api").then((m) => m.applyQueue(u, 20)),
   "GET /api/ext/discover": (u: number) => import("@/lib/ext/api").then((m) => m.discoverTasks(u, true)),
   "POST /api/ext/discover": (u: number, b: unknown) => import("@/lib/ext/api").then((m) => m.ingestDiscovery(u, m.discoverInput.parse(b))),
-} as Record<string, (u: number, body: never) => unknown>;
+} as Record<string, (u: number, body: never, query: URLSearchParams) => unknown>;
+const offline = process.argv.includes("--offline");
 
 const realUrl = process.argv.includes("--real-url") ? process.argv[process.argv.indexOf("--real-url") + 1] : "https://jobs.lever.co/viget/97ce124c-70d8-4678-abcd-fee80309f191/apply";
 const ext = resolve("extension/dist");
 const fixture = readFileSync(resolve("extension/test/fixture.html"), "utf8");
+const hard = readFileSync(resolve("extension/test/hard.html"), "utf8");
+// A company page that embeds the application form in an iframe (Greenhouse-on-Asana style).
+const framed = `<!doctype html><title>Framed</title><script type="application/ld+json">{"@type":"JobPosting","title":"Framed Engineer","hiringOrganization":{"name":"Frame Co"}}</script><h1>Framed Engineer</h1><iframe src="/hard.html?single=1" style="width:900px;height:1400px"></iframe>`;
 const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
 
 const created = await createUser(`test_a8_${Date.now()}`, "password123");
@@ -46,13 +53,22 @@ const userId = created.id;
 const token = await issueToken(userId);
 await db
   .update(schema.profiles)
-  .set({ fullName: "Ada Lovelace", email: "ada@example.dev", phone: "+1 555 0100", location: "Austin, TX, United States", links: { linkedin: "https://linkedin.com/in/ada" }, facts: { workAuthorization: "Yes", needsSponsorship: "No", gender: "Decline to self-identify" } })
+  .set({
+    fullName: "Ada Lovelace",
+    email: "ada@example.dev",
+    phone: "+1 555 0100",
+    location: "Austin, TX, United States",
+    links: { linkedin: "https://linkedin.com/in/ada" },
+    facts: { workAuthCountries: "United States", needsSponsorship: "No", gender: "Decline to self-identify", salaryExpectation: "$120k", willingToRelocate: "No", highestEducation: "BSc Computer Science", yearsExperience: "5", veteranStatus: "I am not a protected veteran" },
+  })
   .where(eq(schema.profiles.userId, userId));
 const [cv] = await db.insert(schema.cvs).values({ userId, label: "Engineering", targetRoles: "software engineer", filename: "ada-cv.pdf", mime: "application/pdf", content: pdf, keywords: ["software", "engineer"], isDefault: true }).returning();
 
 const server = createServer(async (req, res) => {
   const path = (req.url ?? "").split("?")[0];
   if (path === "/fixture.html") return res.writeHead(200, { "content-type": "text/html" }).end(fixture);
+  if (path === "/hard.html") return res.writeHead(200, { "content-type": "text/html" }).end(hard);
+  if (path === "/framed.html") return res.writeHead(200, { "content-type": "text/html" }).end(framed);
   const auth = req.headers.authorization === `Bearer ${token}` ? userId : null;
   const send = (s: number, b: unknown, h: Record<string, string> = {}) => res.writeHead(s, { "content-type": "application/json", ...h }).end(JSON.stringify(b));
   if (!auth) return send(401, { error: "auth" });
@@ -62,7 +78,7 @@ const server = createServer(async (req, res) => {
   const fn = routes[`${req.method} ${path}`];
   if (!fn) return send(404, { error: path });
   try {
-    send(200, await fn(auth, (body ? JSON.parse(body) : undefined) as never));
+    send(200, await fn(auth, (body ? JSON.parse(body) : undefined) as never, new URL(req.url ?? "/", "http://x").searchParams));
   } catch (err) {
     send(500, { error: String(err) });
   }
@@ -74,6 +90,9 @@ const base = `http://localhost:${port}`;
 const site = `http://127.0.0.1:${port}`;
 
 let queueJobId: number | null = null;
+let maxJob: number | null = null;
+const tmpJobs: number[] = [];
+class Offline extends Error {}
 const profileDir = mkdtempSync(join(tmpdir(), "jobingo-e2e-"));
 const ctx = await chromium.launchPersistentContext(profileDir, {
   channel: "chromium",
@@ -143,6 +162,7 @@ try {
   const learned = await db.select().from(schema.answers).where(eq(schema.answers.userId, userId));
   assert.equal(learned.find((a) => a.question.startsWith("Favorite color"))?.answer, "Blue");
   assert.equal(learned.find((a) => a.question.startsWith("Favorite color"))?.source, "user");
+  assert.equal(learned.find((a) => a.question.startsWith("Why do you want"))?.source, "ai", "an AI answer the user left alone is not learned as theirs");
   const [app] = await db.select().from(schema.applications).where(eq(schema.applications.userId, userId));
   assert.equal(app.method, "extension");
   assert.equal(app.cvId, cv.id);
@@ -169,6 +189,8 @@ try {
   console.log("queue: opened top match in a background tab and filled it; second click doesn't reopen it");
 
   // ── apply all: one tab at a time; closing or submitting a tab opens the next ──
+  const setSetting = (patch: Record<string, unknown>) => sw.evaluate((p) => chrome.storage.local.get("settings").then((s) => chrome.storage.local.set({ settings: { ...(s.settings ?? {}), ...p } })), patch);
+  await setSetting({ pauseBeforeSubmit: false });
   const jobs = [1, 2].map((n) => ({ jobId: qJob.id, url: `${site}/fixture.html?all=${n}` }));
   const first = ctx.waitForEvent("page", (p) => p.url().includes("all=1"));
   await popup.evaluate((j) => chrome.runtime.sendMessage({ type: "applyAll", jobs: j }), jobs);
@@ -183,6 +205,52 @@ try {
   for (let i = 0; i < 50 && Object.keys(await sw.evaluate(() => chrome.storage.local.get("applyQueue"))).length; i++) await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(await sw.evaluate(() => chrome.storage.local.get("applyQueue")), {}, "queue cleared after the last job");
   console.log("apply all: opened jobs one by one, closed tab skipped, submitted on its own and moved on");
+  const linkedApp = (await db.select().from(schema.applications).where(and(eq(schema.applications.userId, userId), eq(schema.applications.jobId, qJob.id))))[0];
+  assert.equal(linkedApp?.status, "submitted", "application recorded against the queue's job (jobId passed through)");
+
+  // A job applied to once is never auto-applied again: the next flows each get a job of their own.
+  const freshJob = async (tag: string) => {
+    const [j] = await upsertJobs([{ source: "e2e", url: `${site}/fixture.html?${tag}=${Date.now()}`, title: `${tag} Engineer`, company: "E2E Queue Co" }]);
+    tmpJobs.push(j.id);
+    await linkUserJobs(userId, null, [j.id]);
+    return j.id;
+  };
+  const again = ctx.waitForEvent("page", (p) => p.url().includes("again=1"));
+  await popup.evaluate((j) => chrome.runtime.sendMessage({ type: "applyAll", jobs: j }), [{ jobId: qJob.id, url: `${site}/fixture.html?again=1` }]);
+  await (await again).waitForEvent("close", { timeout: 30_000 });
+  assert.equal((await db.select().from(schema.applications).where(and(eq(schema.applications.userId, userId), eq(schema.applications.jobId, qJob.id)))).length, 1, "already applied: skipped, no second application");
+  console.log("apply all: a job already applied to is skipped");
+
+  // DRY_RUN on the server: Auto apply all fills everything, says it would submit, and never clicks Submit.
+  dryRun = true;
+  const dryTab = ctx.waitForEvent("page", (p) => p.url().includes("dry=1"));
+  await popup.evaluate((j) => chrome.runtime.sendMessage({ type: "applyAll", jobs: j }), [{ jobId: await freshJob("dryjob"), url: `${site}/fixture.html?dry=1` }]);
+  const td = await dryTab;
+  await td.locator("#jobingo-auto").filter({ hasText: /dry run: would submit/ }).waitFor({ timeout: 30_000 });
+  assert.equal(await td.title(), "Fixture application", "dry run never submits");
+  await td.waitForEvent("close", { timeout: 20_000 });
+  const dryRow = (await db.select().from(schema.applications).where(eq(schema.applications.userId, userId))).find((a) => a.url?.includes("dry=1"));
+  assert.equal(dryRow?.status, "filled");
+  assert.equal(dryRow?.dryRun, true);
+  dryRun = false;
+  console.log("apply all: dry run stops before Submit and records a dry-run fill");
+
+  // Pause before submit (default on): the answers and a countdown show first, and Cancel stops the click.
+  await setSetting({ pauseBeforeSubmit: true });
+  const pauseTab = ctx.waitForEvent("page", (p) => p.url().includes("pause=1"));
+  await popup.evaluate((j) => chrome.runtime.sendMessage({ type: "applyAll", jobs: j }), [{ jobId: await freshJob("pausejob"), url: `${site}/fixture.html?pause=1` }]);
+  const tp = await pauseTab;
+  await tp.locator("#jobingo-auto").filter({ hasText: /submitting in \d+s/ }).waitFor({ timeout: 30_000 });
+  assert.ok(await tp.locator("#jobingo-auto li", { hasText: "Email: ada@example.dev" }).count(), "countdown lists the filled answers");
+  await tp.locator("#jobingo-cancel").click();
+  await tp.waitForTimeout(12_000);
+  assert.equal(await tp.title(), "Fixture application", "cancelled: not submitted");
+  await tp.locator("#jobingo-auto").filter({ hasText: /paused/ }).waitFor();
+  const closedP = tp.waitForEvent("close", { timeout: 20_000 });
+  await tp.click("#submit");
+  await closedP;
+  await setSetting({ pauseBeforeSubmit: false });
+  console.log("apply all: pause before submit lists answers, Cancel holds the form, the person submits");
 
   // Stop: the popup's button clears the queue, so closing the open tab doesn't open the next job.
   const stopJobs = [1, 2].map((n) => ({ jobId: qJob.id, url: `${site}/fixture.html?stop=${n}` }));
@@ -198,7 +266,7 @@ try {
 
   // A question the bank has never seen: it stops and asks, then carries on with the answer and learns it.
   const askTab = ctx.waitForEvent("page", (p) => p.url().includes("ask=1"));
-  await popup.evaluate((j) => chrome.runtime.sendMessage({ type: "applyAll", jobs: j }), [{ jobId: qJob.id, url: `${site}/fixture.html?ask=1` }]);
+  await popup.evaluate((j) => chrome.runtime.sendMessage({ type: "applyAll", jobs: j }), [{ jobId: await freshJob("askjob"), url: `${site}/fixture.html?ask=1` }]);
   const t3 = await askTab;
   await t3.locator("#jobingo-auto").filter({ hasText: /needs your answer.*Kubernetes/ }).waitFor({ timeout: 30_000 });
   assert.equal(await t3.evaluate(() => document.title), "Fixture application", "not submitted while a question is unanswered");
@@ -225,7 +293,58 @@ try {
   await db.delete(schema.jobs).where(eq(schema.jobs.id, mJob.id));
   console.log("apply all: multi-step form skipped to Needs attention, submitted job marked applied");
 
+  // ── hard fixture: per-country work authorization, every profile fact, never-guessed fields ──
+  const fillHard = async (url: string) => {
+    const h = await ctx.newPage();
+    await h.goto(url);
+    await h.locator("#jobingo-widget-host").waitFor({ state: "attached" });
+    await h.locator("#jobingo-widget-host button#f").click();
+    await h.locator("#jobingo-widget-host #m").filter({ hasText: /Filled/ }).waitFor({ timeout: 30_000 });
+    return h;
+  };
+  const sel = (p: import("playwright").Page | import("playwright").Frame, s: string) => p.locator(s).evaluate((e: HTMLSelectElement) => (e.selectedIndex > 0 ? e.options[e.selectedIndex].text : ""));
+  {
+    const h = await fillHard(`${site}/hard.html?single=1`);
+    assert.equal(await sel(h, "#usauth"), "Yes", "US-authorized user: Yes to the US question");
+    assert.ok(await h.locator("input[name=sp][value=n]").isChecked(), "no sponsorship needed");
+    assert.equal(await sel(h, "#country"), "USA", "country alias");
+    assert.equal(await sel(h, "#cc"), "United States (+1)", "phone country code");
+    assert.equal(await h.inputValue("#salary"), "$120k", "salaryExpectation fact used");
+    assert.ok(await h.locator("input[name=reloc][value=n]").isChecked(), "willingToRelocate fact used");
+    assert.equal(await sel(h, "#yoe"), "5-10 years", "years range");
+    assert.equal(await sel(h, "#edu"), "Bachelor's Degree", "highestEducation fact used");
+    assert.equal(await sel(h, "#vet"), "I am not a protected veteran", "veteranStatus fact used");
+    assert.equal(await sel(h, "#dis"), "I do not want to answer", "EEO decline");
+    assert.equal(await h.inputValue("#ref"), "", "referral name left alone");
+    assert.equal(await h.inputValue("#tw"), "", "no Twitter link: left empty, never guessed");
+    assert.equal(await h.inputValue("#comm"), "mock answer", "communication question is not a phone field");
+    assert.equal(await h.locator("#consent").isChecked(), false, "consent never ticked for you");
+    assert.equal(await h.locator("#consent").evaluate((e) => (e.closest("label") as HTMLElement).dataset.jobingo), "missing", "required consent marked amber");
+    console.log(`hard fixture (US profile): ${await h.locator("#jobingo-widget-host #m").textContent()}`);
+    await h.close();
+  }
+  {
+    // Same form, a Pakistan-only profile: No to the US, needs sponsorship, Other for country.
+    await db.update(schema.profiles).set({ location: "Lahore, Pakistan", facts: { workAuthCountries: "Pakistan", needsSponsorship: "Yes" } }).where(eq(schema.profiles.userId, userId));
+    const h = await fillHard(`${site}/hard.html?single=1&pk=1`);
+    assert.equal(await sel(h, "#usauth"), "No", "PK-only user: No to the US question");
+    assert.ok(await h.locator("input[name=sp][value=y]").isChecked(), "needs sponsorship");
+    assert.equal(await sel(h, "#country"), "Other");
+    await h.close();
+  }
+  {
+    // The form lives in an iframe: the widget's Fill reaches it and counts its fields.
+    const h = await fillHard(`${site}/framed.html`);
+    const frame = h.frames().find((f) => f.url().includes("hard.html"))!;
+    assert.equal(await frame.inputValue("#email"), "ada@example.dev", "iframe form filled");
+    assert.match((await h.locator("#jobingo-widget-host #m").textContent()) ?? "", /Filled ([1-9]\d*) fields/);
+    await h.close();
+  }
+  console.log("hard fixture: country-aware answers, profile facts, iframe fill");
+
+  if (offline) throw new Offline();
   // â”€â”€ discovery: popup "Find jobs now" fetches the search from this browser and posts the jobs back â”€â”€
+  [{ maxJob }] = await db.select({ maxJob: sql<number>`coalesce(max(${schema.jobs.id}), 0)::int` }).from(schema.jobs);
   const [search] = await db.insert(schema.searches).values({ userId, name: "e2e", keywords: "software engineer", remoteOnly: true, sources: ["remotive", "linkedin", "himalayas"] }).returning();
   // Pakistan: Bayt blocks server fetches but serves a real browser; Indeed goes to pk.indeed.com.
   const [pk] = await db.insert(schema.searches).values({ userId, name: "e2e-pk", keywords: "software engineer", location: "Lahore", sources: ["bayt", "indeed"] }).returning();
@@ -259,11 +378,20 @@ try {
   const cvShown = values.some((s) => s.includes("ada-cv.pdf")) || (await real.locator("body").innerText()).includes("ada-cv.pdf");
   assert.ok(cvShown, "CV attached on real form");
   console.log("e2e: ok (real form NOT submitted)");
+} catch (err) {
+  if (!(err instanceof Offline)) throw err;
+  console.log("e2e: ok (offline: discovery and the real form skipped)");
 } finally {
   await ctx.close();
   server.close();
   rmSync(profileDir, { recursive: true, force: true });
   if (queueJobId) await db.delete(schema.jobs).where(eq(schema.jobs.id, queueJobId));
+  for (const id of tmpJobs) await db.delete(schema.jobs).where(eq(schema.jobs.id, id));
+  // Jobs the browser discovery added for this test user only: real postings nobody else has, so don't leave them in the pool.
+  if (maxJob != null)
+    await db.delete(schema.jobs).where(
+      sql`${schema.jobs.id} > ${maxJob} and exists (select 1 from ${schema.userJobs} uj where uj."jobId" = ${schema.jobs.id} and uj."userId" = ${userId}) and not exists (select 1 from ${schema.userJobs} uj where uj."jobId" = ${schema.jobs.id} and uj."userId" <> ${userId})`,
+    );
   await db.delete(schema.users).where(eq(schema.users.id, userId));
   await sqlClient.end();
 }

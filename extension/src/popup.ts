@@ -210,6 +210,8 @@ async function toTab(type: "fill" | "save") {
   msg("Working…");
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) return msg("No active tab");
+  // Every frame: embedded application forms live in iframes.
+  if (type === "fill") return msg(String(((await chrome.runtime.sendMessage({ type: "fillAll", tabId: tab.id })) as { text?: string })?.text ?? "Could not fill"));
   const ask = () => chrome.tabs.sendMessage(tab.id, { type }) as Promise<{ text: string }>;
   try {
     msg((await ask()).text);

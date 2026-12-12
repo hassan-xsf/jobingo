@@ -55,6 +55,7 @@ async function openQueue(n: number) {
   const { autoFillQueue } = await getSettings();
   for (const j of next) {
     const tab = await chrome.tabs.create({ url: j.url, active: false });
+    await setTabJob(tab.id, j.jobId);
     if (autoFillQueue) fillTabs[tab.id] = j.jobId;
     opened[j.jobId] = Date.now();
   }
@@ -68,19 +69,50 @@ async function openQueue(n: number) {
   };
 }
 
-async function fillTab(tabId: number) {
-  const ask = () => chrome.tabs.sendMessage(tabId, { type: "fill" });
-  try {
-    await ask();
-  } catch {
-    await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["content.js"] }).catch(() => {});
-    await ask().catch(() => {});
-  }
+interface FillResult {
+  filled: number;
+  missing: number;
+  note?: string;
+  error?: string;
 }
+
+/**
+ * Fill every frame of a tab and add up what each did: forms are often embedded in an iframe (Greenhouse on a company
+ * site), and a plain tab message would only hear back from the first frame. Injects content.js if the tab predates it.
+ */
+async function fillTab(tabId: number): Promise<{ ok: boolean; text: string }> {
+  const ask = async (): Promise<FillResult[]> => {
+    const res = (await chrome.scripting
+      .executeScript({ target: { tabId, allFrames: true }, func: () => (globalThis as { __jobingoFill?: () => Promise<unknown> }).__jobingoFill?.() ?? null })
+      .catch(() => [])) as { result?: FillResult | null }[];
+    return res.map((r) => r.result).filter((r): r is FillResult => !!r);
+  };
+  let parts = await ask();
+  if (!parts.length) {
+    await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["content.js"] }).catch(() => {});
+    parts = await ask();
+  }
+  if (!parts.length) return { ok: false, text: "Can't run on this page" };
+  const filled = parts.reduce((n, p) => n + p.filled, 0);
+  const missing = parts.reduce((n, p) => n + p.missing, 0);
+  const error = parts.find((p) => p.error)?.error;
+  const note = parts.find((p) => p.note)?.note;
+  if (error && !filled) return { ok: false, text: error };
+  return { ok: true, text: `${note ? `${note} ` : ""}Filled ${filled} field${filled === 1 ? "" : "s"}${missing ? `, ${missing} need you (amber)` : ""}. Review, then submit yourself.` };
+}
+
+/** Which Jobingo job each opened tab is for, so the application it records is linked to that job. */
+async function setTabJob(tabId: number, jobId: number) {
+  const { tabJobs = {} } = (await chrome.storage.session.get("tabJobs")) as { tabJobs?: Record<string, number> };
+  tabJobs[tabId] = jobId;
+  await chrome.storage.session.set({ tabJobs });
+}
+const tabJob = async (tabId?: number) => ({ jobId: tabId ? (((await chrome.storage.session.get("tabJobs")) as { tabJobs?: Record<string, number> }).tabJobs?.[tabId] ?? null) : null });
 
 /** One click from the Jobingo site: open the apply page in front and fill it as soon as it loads. */
 async function openFill(url: string, jobId: number) {
   const tab = await chrome.tabs.create({ url, active: true });
+  await setTabJob(tab.id, jobId);
   const { fillTabs = {} } = (await chrome.storage.session.get("fillTabs")) as { fillTabs?: Record<string, number> };
   fillTabs[tab.id] = jobId;
   await chrome.storage.session.set({ fillTabs });
@@ -106,6 +138,7 @@ async function nextApply() {
   const job = q.jobs.shift();
   if (!job) return void (await chrome.storage.local.remove("applyQueue"));
   const tab = await chrome.tabs.create({ url: job.url, active: true });
+  await setTabJob(tab.id, job.jobId);
   q.tabId = tab.id;
   q.cur = job.jobId;
   delete q.done;
@@ -142,14 +175,14 @@ const autoMode = async (tabId?: number) => {
 };
 
 /** The queue's tab was submitted (leave the confirmation up a moment) or given up on (close now); closing it opens the next job. */
-async function autoDone(tabId?: number, reason?: string) {
+async function autoDone(tabId?: number, reason?: string, linger?: number) {
   const q = await getQueue();
   if (!q || !tabId || q.tabId !== tabId || q.done) return { ok: true };
   q.done = true;
   if (reason) (q.skipped ??= []).push({ jobId: q.cur!, reason });
   await chrome.storage.local.set({ applyQueue: q });
   if (q.cur) void api("queue-result", "POST", { jobId: q.cur, outcome: reason ? "attention" : "applied", reason: reason ?? "" });
-  setTimeout(() => void chrome.tabs.remove(tabId).catch(() => {}), reason ? 0 : 3000);
+  setTimeout(() => void chrome.tabs.remove(tabId).catch(() => {}), Math.min(linger ?? (reason ? 0 : 3000), 15_000));
   return { ok: true };
 }
 
@@ -162,9 +195,13 @@ chrome.tabs.onUpdated.addListener(async (tabId: number, info: { status?: string 
   setTimeout(() => void fillTab(tabId), 1500); // SPA forms (Ashby, Lever) render after load
 });
 
-chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method?: string; body?: unknown; id?: number; n?: number; searchId?: number; url?: string; jobId?: number; jobs?: { jobId: number; url: string }[]; reason?: string }, sender: { tab?: { id: number } }, reply: (r: unknown) => void) => {
+chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method?: string; body?: unknown; id?: number; n?: number; searchId?: number; url?: string; jobId?: number; jobs?: { jobId: number; url: string }[]; reason?: string; linger?: number; tabId?: number }, sender: { tab?: { id: number } }, reply: (r: unknown) => void) => {
   const p =
-    msg.type === "api"
+    msg.type === "fillAll"
+      ? fillTab(msg.tabId ?? sender.tab?.id ?? 0)
+      : msg.type === "tabJob"
+        ? tabJob(sender.tab?.id)
+        : msg.type === "api"
       ? api(msg.path!, msg.method, msg.body)
       : msg.type === "openFill"
         ? openFill(msg.url!, msg.jobId ?? 1)
@@ -173,7 +210,7 @@ chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method
           : msg.type === "applyStop"
             ? Promise.all([chrome.storage.local.remove("applyQueue"), chrome.storage.session.remove("fillTabs")]).then(() => ({ ok: true }))
             : msg.type === "submitted" || msg.type === "autoDone"
-              ? autoDone(sender.tab?.id, msg.reason)
+              ? autoDone(sender.tab?.id, msg.reason, msg.linger)
               : msg.type === "autoMode"
               ? autoMode(sender.tab?.id)
               : msg.type === "cv"

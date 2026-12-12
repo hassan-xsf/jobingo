@@ -19,6 +19,8 @@ export interface ExtSettings {
   useAi: boolean;
   /** Attach the best-matching CV to resume fields. */
   attachCv: boolean;
+  /** Auto apply all: show the answers and count down before clicking Submit, with a Cancel button. */
+  pauseBeforeSubmit: boolean;
   /** Default count for "Open and fill". */
   queueCount: number;
   /** Open sites that block robots (Glassdoor, ZipRecruiter, Wellfound...) in background tabs to read their jobs. */
@@ -36,6 +38,7 @@ export const DEFAULTS: ExtSettings = {
   keepFilling: true,
   useAi: true,
   attachCv: true,
+  pauseBeforeSubmit: true,
   queueCount: 5,
   tabScan: true,
   linkedinSignedIn: false,

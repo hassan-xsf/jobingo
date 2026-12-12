@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { askJson } from "@/lib/ai";
 import { lookupAnswers, saveAnswer } from "@/lib/answers";
-import { pickOption, type Bundle } from "@/lib/apply/match";
+import { classifyField, neverAi, pickOption, type Bundle } from "@/lib/apply/match";
 import { getSetting } from "@/lib/settings";
 import { getSearch, ingestSearch, STALE_MS } from "@/lib/discover";
 import { matchNewJobs } from "@/lib/discover/crawl";
@@ -72,13 +72,15 @@ export async function answerQuestions(userId: number, input: z.infer<typeof answ
   const out: Record<string, string> = {};
   const qs = [...new Map(input.questions.map((q) => [q.question, q])).values()];
   const bank = await lookupAnswers(userId, qs.map((q) => q.question));
-  const todo: typeof qs = [];
+  let todo: typeof qs = [];
   for (const q of qs) {
     const saved = bank.get(q.question);
     const value = saved && q.options?.length ? pickOption(saved, q.options) : saved;
     if (value) out[q.question] = value;
     else todo.push(q);
   }
+  // Self-ID, work authorization, links and referral names are the user's to answer: never guessed by AI.
+  todo = todo.filter((q) => !neverAi(q.question, classifyField({ label: q.question })));
   if (!todo.length || input.noAi || !(await getSetting(userId, "ai")).useAiForUnknownFields) return out;
 
   const { facts, profile } = await getBundle(userId);

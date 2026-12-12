@@ -5,7 +5,7 @@ import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { db, schema } from "@/db";
 import { lookupAnswers } from "@/lib/answers";
-import { classifyField, DEMOGRAPHIC_KEYS, isLinkField, NEVER_AI_KEYS, pickOption, strongMatch, valueFor, type Bundle, type FieldKey } from "@/lib/apply/match";
+import { classifyField, DEMOGRAPHIC_KEYS, neverAi, pickOption, strongMatch, valueFor, type Bundle, type FieldKey } from "@/lib/apply/match";
 import { pickCv } from "@/lib/cv/pick";
 import { env } from "@/lib/env";
 import { answerQuestions, getBundle, getCvFile, lastSubmitted, notAttempted } from "@/lib/ext/api";
@@ -127,8 +127,8 @@ export function planFromProfile(fields: CollectedField[], bundle: Bundle, jobLoc
   });
 }
 
-/** Only required questions go to AI, and never self-ID, work authorization or link fields (left for the user instead). */
-export const askAi = (p: Planned) => p.field.required && !(p.key && NEVER_AI_KEYS.includes(p.key)) && !isLinkField(p.field.label, p.key, p.field.type);
+/** Only required questions go to AI, and never self-ID, work authorization, links or referral names (left for the user). */
+export const askAi = (p: Planned) => p.field.required && !neverAi(p.field.label, p.key, p.field.type);
 
 // ── Browser ──────────────────────────────────────────────────────────────────
 

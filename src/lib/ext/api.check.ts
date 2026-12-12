@@ -39,6 +39,17 @@ try {
   const rows = await db.select().from(schema.answers).where(eq(schema.answers.userId, userId));
   assert.equal(rows.find((r) => r.question.startsWith("Do you have"))?.source, "ai");
 
+  // never guessed by AI: work authorization, self-ID, links, someone else's name
+  const never = await api.answerQuestions(userId, {
+    questions: [
+      { question: "Are you legally authorized to work in the United States?", type: "select", options: ["Yes", "No"] },
+      { question: "Gender", type: "select", options: ["Man", "Woman"] },
+      { question: "LinkedIn URL", type: "text" },
+      { question: "If you were referred by an employee, enter their name", type: "text" },
+    ],
+  });
+  assert.deepEqual(never, {}, "AI never answers these");
+
   // user answers override ai ones
   await api.saveUserAnswers(userId, [{ question: "Do you have a driver's license?", answer: "No" }]);
   const again = await api.answerQuestions(userId, { questions: [{ question: "Do you have a driver's license?", type: "select", options: ["Yes", "No"] }] });
