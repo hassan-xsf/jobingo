@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { autoApply } from "@/lib/apply/auto";
+import { autoApply, resolveTarget } from "@/lib/apply/auto";
 import { findContactsForJob } from "@/lib/contacts";
 import { requireUserId } from "@/lib/current-user";
 import { jobFilter, STATUSES, TRACKED, type JobParams } from "@/lib/jobs-filter";
@@ -129,6 +129,9 @@ export async function autoApplyAction(_: ActionResult | null, fd: FormData): Pro
   try {
     const owned = await ownedJobId(fd);
     if (!owned) return fail("Job not found");
+    // Unsupported ATS: say so without logging a skipped application.
+    const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, owned.jobId));
+    if (!job || !resolveTarget(job)) return fail("Auto-apply works on Greenhouse, Lever and Ashby forms only. Fill this one with the extension.");
     const r = await autoApply(owned.userId, owned.jobId);
     revalidatePath(`/jobs/${owned.jobId}`);
     revalidatePath("/applications");

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
 import { requireUserId } from "@/lib/current-user";
 import { env } from "@/lib/env";
+import { resolveTarget } from "@/lib/apply/auto";
 import { ruleScore } from "@/lib/scoring/rules";
 import { buttonClass } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, DefRow } from "@/components/ui/card";
@@ -184,7 +185,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           <Card>
             <CardHeader title="Actions" />
             <CardBody className="space-y-3">
-              <JobActions jobId={jobId} coldEmail={env.COLD_EMAIL} />
+              <JobActions jobId={jobId} coldEmail={env.COLD_EMAIL} autoApply={!!resolveTarget(job)} />
             </CardBody>
           </Card>
 
