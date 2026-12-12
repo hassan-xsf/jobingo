@@ -25,9 +25,13 @@ export interface KeyValues {
   isDefault: boolean;
 }
 
+/** Providers with a free tier. */
+const FREE = new Set(["gemini", "groq"]);
+
 /** Add or edit a key. Changing the provider prefills its base URL and models. */
 export function KeyForm({ action, providers, initial }: { action: FormAction; providers: ProviderMeta[]; initial?: KeyValues }) {
-  const [provider, setProvider] = useState(initial?.provider ?? providers[0].id);
+  // Gemini first for new keys: it has a free tier, so nobody needs a card to start.
+  const [provider, setProvider] = useState(initial?.provider ?? (providers.find((p) => p.id === "gemini") ?? providers[0]).id);
   const meta = providers.find((p) => p.id === provider) ?? providers[0];
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? "");
   const [fast, setFast] = useState(initial?.fastModel ?? meta.fast);
@@ -62,12 +66,12 @@ export function KeyForm({ action, providers, initial }: { action: FormAction; pr
         label="API key"
         hint={
           <>
-            {initial ? "Leave empty to keep the saved key" : meta.needsKey ? "Encrypted at rest with APP_SECRET" : "Not needed for this provider"}
+            {initial ? "Leave empty to keep the saved key" : meta.needsKey ? "Stored encrypted" : "Not needed for this provider"}
             {meta.keyUrl ? (
               <>
                 {" · "}
                 <a href={meta.keyUrl} target="_blank" rel="noreferrer" className="text-accent hover:underline">
-                  Get a {meta.name.replace(/ \(.*\)$/, "")} key
+                  {FREE.has(meta.id) ? "Get a free key" : `Get your ${meta.name.replace(/ \(.*\)$/, "")} key`}
                 </a>
               </>
             ) : null}
@@ -75,7 +79,7 @@ export function KeyForm({ action, providers, initial }: { action: FormAction; pr
         }
         className="sm:col-span-2"
       >
-        <Input name="apiKey" type="password" autoComplete="off" placeholder={initial ? "••••••••" : "sk-..."} required={!initial && meta.needsKey} />
+        <Input name="apiKey" type="password" autoComplete="off" placeholder={initial ? "••••••••" : "Paste your key"} required={!initial && meta.needsKey} />
       </Field>
       <Field label="Base URL" hint={meta.baseUrl ? `Default: ${meta.baseUrl}` : "Required: any OpenAI-compatible /v1 endpoint"} className="sm:col-span-2">
         <Input name="baseUrl" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={meta.baseUrl || "https://host/v1"} required={provider === "custom"} />

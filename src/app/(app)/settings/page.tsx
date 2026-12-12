@@ -4,7 +4,7 @@ import { requireUserId } from "@/lib/current-user";
 import { getSetting } from "@/lib/settings";
 import { env } from "@/lib/env";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { PageHeader } from "@/components/ui/misc";
+import { Expandable, PageHeader } from "@/components/ui/misc";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
 import { Checkbox, Field, Input } from "@/components/ui/input";
 import { changePasswordAction, saveAiSettings, saveApplySettings, saveSearchSettings } from "@/app/actions/settings";
@@ -89,26 +89,6 @@ export default async function SettingsPage() {
         </Card>
 
         <Card>
-          <CardHeader
-            title="Search providers"
-            description="Free by default: self-hosted SearXNG, then DuckDuckGo. Paid keys are optional and only used as extra fallbacks."
-          />
-          <CardBody>
-            <ActionForm action={saveSearchSettings} className="grid gap-3">
-              <Field label="Serper API key" hint="google.serper.dev — 2,500 free queries per account">
-                <Input name="serperKey" type="password" autoComplete="off" defaultValue={search.serperKey} />
-              </Field>
-              <Field label="Brave Search API key" hint="api.search.brave.com">
-                <Input name="braveKey" type="password" autoComplete="off" defaultValue={search.braveKey} />
-              </Field>
-              <div>
-                <SubmitButton size="md">Save search settings</SubmitButton>
-              </div>
-            </ActionForm>
-          </CardBody>
-        </Card>
-
-        <Card>
           <CardHeader title="Account" description="Change your password." />
           <CardBody>
             <ActionForm action={changePasswordAction} resetOnSuccess className="grid gap-3">
@@ -127,6 +107,27 @@ export default async function SettingsPage() {
             </ActionForm>
           </CardBody>
         </Card>
+        <Expandable summary="Advanced: paid web search keys (optional)" className="text-xs xl:col-span-2">
+          <Card>
+            <CardHeader
+              title="Search providers"
+              description="Free by default: self-hosted SearXNG, then DuckDuckGo. Paid keys are optional and only used as extra fallbacks."
+            />
+            <CardBody>
+              <ActionForm action={saveSearchSettings} className="grid gap-3">
+                <Field label="Serper API key" hint="google.serper.dev — 2,500 free queries per account">
+                  <Input name="serperKey" type="password" autoComplete="off" defaultValue={search.serperKey} />
+                </Field>
+                <Field label="Brave Search API key" hint="api.search.brave.com">
+                  <Input name="braveKey" type="password" autoComplete="off" defaultValue={search.braveKey} />
+                </Field>
+                <div>
+                  <SubmitButton size="md">Save search settings</SubmitButton>
+                </div>
+              </ActionForm>
+            </CardBody>
+          </Card>
+        </Expandable>
       </div>
     </>
   );

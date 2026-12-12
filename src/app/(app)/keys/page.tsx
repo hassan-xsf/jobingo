@@ -22,7 +22,7 @@ function masked(enc: string | null): string {
   try {
     return maskKey(decrypt(enc));
   } catch {
-    return "unreadable (APP_SECRET changed?)";
+    return "unreadable: delete it and add it again";
   }
 }
 
