@@ -53,8 +53,8 @@ export default async function ProfilePage() {
         <CardHeader icon={<Upload />} title="Your CVs" description="PDF, DOCX, TXT or MD, up to 5 MB. Target roles decide which CV goes with which job." />
         <CardBody className="space-y-4">
           <ActionForm action={uploadCv} resetOnSuccess className="grid gap-3 sm:grid-cols-[1fr_1.5fr_1.5fr_auto] sm:items-end">
-            <Field label="Label" htmlFor="cv-label">
-              <Input id="cv-label" name="label" required maxLength={100} placeholder="Backend CV" />
+            <Field label="Label (optional)" htmlFor="cv-label">
+              <Input id="cv-label" name="label" maxLength={100} placeholder="Defaults to the file name" />
             </Field>
             <Field label="Target roles" htmlFor="cv-roles">
               <Input id="cv-roles" name="targetRoles" maxLength={300} placeholder="backend engineer, node, api" />
@@ -85,7 +85,7 @@ export default async function ProfilePage() {
                       <td className="py-2 pr-3">
                         <ActionForm action={updateCv} className="flex flex-wrap items-center gap-2">
                           <input type="hidden" name="id" value={cv.id} />
-                          <Input name="label" defaultValue={cv.label} aria-label="Label" maxLength={100} required className="w-40" />
+                          <Input name="label" defaultValue={cv.label} aria-label="Label" maxLength={100} className="w-40" />
                           <Input name="targetRoles" defaultValue={cv.targetRoles} aria-label="Target roles" maxLength={300} className="w-64" />
                           <SubmitButton size="xs" variant="secondary">
                             Save

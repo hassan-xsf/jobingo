@@ -8,6 +8,7 @@ import { requireUserId } from "@/lib/current-user";
 import { deleteSearchAndJobs, dropMisfits, runSearch, seedFromIndex } from "@/lib/discover";
 import { EXPERIENCE, type Experience } from "@/lib/scoring/rules";
 import { SOURCES } from "@/lib/sources";
+import { friendlyRunResult } from "@/lib/run-summary";
 import { fail, ok, toFailure, zodMessage, type ActionResult } from "./result";
 
 const SearchInput = z.object({
@@ -104,7 +105,7 @@ export async function runSearchNow(_: ActionResult | null, fd: FormData): Promis
     const r = await runSearch(userId, Number(fd.get("id")));
     revalidatePath("/searches");
     revalidatePath("/jobs");
-    return ok(r.summary);
+    return ok(friendlyRunResult(r.summary, (id) => SOURCES.find((s) => s.id === id)?.name ?? id));
   } catch (err) {
     return toFailure(err);
   }

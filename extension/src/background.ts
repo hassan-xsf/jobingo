@@ -4,6 +4,7 @@
  */
 
 import { isTabBoard } from "@/lib/sources/tab-boards";
+import { regionOf } from "@/lib/sources/types";
 import { BROWSER_SOURCES, runDiscovery, runIndeedLatest } from "./discovery";
 import { getSettings } from "./settings";
 
@@ -183,7 +184,7 @@ chrome.runtime.onMessage.addListener((msg: { type: string; path?: string; method
           : msg.type === "discover"
             ? runDiscovery(api, true, msg.searchId).then((text) => ({ ok: true, text }))
             : msg.type === "sources"
-              ? Promise.resolve(BROWSER_SOURCES.map((s) => ({ id: s.id, name: s.name, region: s.region, tab: isTabBoard(s), signIn: isTabBoard(s) ? s.tab.signIn : undefined, loginHelps: isTabBoard(s) && !!s.tab.loginHelps })))
+              ? Promise.resolve(BROWSER_SOURCES.map((s) => ({ id: s.id, name: s.name, region: regionOf(s), tab: isTabBoard(s), signIn: isTabBoard(s) ? s.tab.signIn : undefined, loginHelps: isTabBoard(s) && !!s.tab.loginHelps })))
               : Promise.resolve({ ok: false, status: 400, data: { error: "unknown message" } });
   p.then(reply, (err: unknown) => reply({ ok: false, status: 0, data: { error: `Can't reach Jobingo server: ${err instanceof Error ? err.message : String(err)}` } }));
   return true; // async reply

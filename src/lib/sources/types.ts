@@ -41,6 +41,7 @@ export interface RawJob {
 /** Groups sources in the UI. Order here = display order. */
 export const REGIONS = {
   pk: "Pakistan",
+  "pk-govt": "Pakistan government & newspaper ads",
   gulf: "Gulf (UAE, Saudi, Qatar…)",
   global: "Global job boards",
   remote: "Remote-only boards",
@@ -48,6 +49,11 @@ export const REGIONS = {
   ats: "Company career pages (ATS)",
 } as const;
 export type Region = keyof typeof REGIONS;
+
+/** Government, testing-service and newspaper-ad boards: grouped apart and off by default (most searchers want private jobs). */
+export const PK_GOVT = new Set(["jobsalert", "bpsc", "jobz", "njp", "punjabjobs", "iwork4sindh", "mansab", "ilmkidunya", "pakjobsbank", "jobscompk", "ots", "nts", "sts", "jobsbazaar", "sjp", "beoe"]);
+/** The UI group of a source: its own region, except the PK government boards. */
+export const regionOf = (s: { id: string; region: Region }): Region => (PK_GOVT.has(s.id) ? "pk-govt" : s.region);
 
 export interface JobSource {
   id: string;

@@ -30,10 +30,10 @@ try {
   await page.getByLabel("Name").first().fill(name);
   await page.getByLabel("Keywords").first().fill("software engineer, web developer");
   await page.getByRole("button", { name: "Create search" }).click();
-  await expect(page.getByText(/Search created/)).toBeVisible({ timeout: 30_000 });
 
+  // The first search replaces the inline form with the list (later ones use the New search popup).
   const row = page.locator("li", { hasText: name });
-  await expect(row).toBeVisible();
+  await expect(row).toBeVisible({ timeout: 30_000 });
   await expect(row.getByText("Last run: never")).toBeVisible();
   const view = row.getByRole("link", { name: /View \d+ jobs/ });
   const seeded = Number((await view.innerText()).match(/\d+/)![0]);

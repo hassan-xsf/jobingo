@@ -66,7 +66,9 @@ export async function saveProfile(_: ActionResult | null, fd: FormData): Promise
   }
 }
 
-const cvMeta = z.object({ label: z.string().trim().min(1, "Give the CV a label").max(100), targetRoles: str(300) });
+// Label is optional: an empty one becomes the file name.
+const cvMeta = z.object({ label: str(100), targetRoles: str(300) });
+const labelFrom = (filename: string) => filename.replace(/\.[^.]+$/, "").slice(0, 100) || "CV";
 
 export async function uploadCv(_: ActionResult | null, fd: FormData): Promise<ActionResult> {
   try {
@@ -78,11 +80,12 @@ export async function uploadCv(_: ActionResult | null, fd: FormData): Promise<Ac
     if (file.size > MAX_CV_BYTES) return fail("CV is larger than 5 MB");
     const buf = Buffer.from(await file.arrayBuffer());
     const text = await extractCvText(buf, file.type, file.name);
+    const label = meta.data.label || labelFrom(file.name);
     const existing = await db.select({ id: schema.cvs.id }).from(schema.cvs).where(eq(schema.cvs.userId, userId)).limit(1);
     const first = existing.length === 0;
     await db.insert(schema.cvs).values({
       userId,
-      label: meta.data.label,
+      label,
       targetRoles: meta.data.targetRoles,
       filename: file.name.slice(0, 200),
       mime: file.type || "application/octet-stream",
@@ -91,7 +94,7 @@ export async function uploadCv(_: ActionResult | null, fd: FormData): Promise<Ac
       keywords: extractKeywords(`${text}\n${meta.data.targetRoles}`),
       isDefault: first,
     });
-    let message = `Uploaded "${meta.data.label}"${text ? "" : " (no text could be read from it)"}`;
+    let message = `Uploaded "${label}"${text ? "" : " (no text could be read from it)"}`;
     if (first && text) {
       const { filled, usedAi } = await parseCvIntoProfile(userId, text);
       if (filled.length) message += `. Filled ${filled.length} profile field${filled.length === 1 ? "" : "s"} from it${usedAi ? " (AI)" : ""}`;
@@ -111,11 +114,11 @@ export async function updateCv(_: ActionResult | null, fd: FormData): Promise<Ac
     const id = idOf(fd);
     const meta = cvMeta.safeParse({ label: s(fd, "label"), targetRoles: s(fd, "targetRoles") });
     if (!meta.success) return fail(zodMessage(meta.error));
-    const [cv] = await db.select({ text: schema.cvs.text }).from(schema.cvs).where(and(eq(schema.cvs.id, id), eq(schema.cvs.userId, userId)));
+    const [cv] = await db.select({ text: schema.cvs.text, filename: schema.cvs.filename }).from(schema.cvs).where(and(eq(schema.cvs.id, id), eq(schema.cvs.userId, userId)));
     if (!cv) return fail("CV not found");
     await db
       .update(schema.cvs)
-      .set({ ...meta.data, keywords: extractKeywords(`${cv.text}\n${meta.data.targetRoles}`) })
+      .set({ ...meta.data, label: meta.data.label || labelFrom(cv.filename), keywords: extractKeywords(`${cv.text}\n${meta.data.targetRoles}`) })
       .where(and(eq(schema.cvs.id, id), eq(schema.cvs.userId, userId)));
     revalidatePath("/profile");
     return ok("CV updated");

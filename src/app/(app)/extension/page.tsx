@@ -5,7 +5,7 @@ import { Kbd, PageHeader } from "@/components/ui/misc";
 import { env } from "@/lib/env";
 import { SOURCES } from "@/lib/sources";
 import { TAB_BOARDS } from "@/lib/sources/tab-boards";
-import { REGIONS } from "@/lib/sources/types";
+import { REGIONS, regionOf } from "@/lib/sources/types";
 import { ExtensionStatusCard } from "./status";
 
 export const metadata = { title: "Extension" };
@@ -76,7 +76,7 @@ export default function ExtensionPage() {
         <CardBody className="space-y-3 text-[13px]">
           <p className="text-muted">These block servers but work in a normal browser. With the extension, each run opens their search pages in a minimized window, reads the jobs and closes them.</p>
           {(Object.keys(REGIONS) as (keyof typeof REGIONS)[]).map((r) => {
-            const group = extOnly.filter((s) => s.region === r);
+            const group = extOnly.filter((s) => regionOf(s) === r);
             return group.length ? (
               <div key={r}>
                 <p className="mb-1 text-2xs font-semibold uppercase tracking-wide text-subtle">{REGIONS[r]}</p>
