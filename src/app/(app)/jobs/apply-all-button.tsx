@@ -42,7 +42,7 @@ export function ApplyAllButton({ params }: { params: JobParams }) {
         {jobs?.length ? (
           <div className="space-y-3 text-[13px]">
             <p>
-              Opens <b>{jobs.length}</b> job{jobs.length === 1 ? "" : "s"} one at a time (max 100). Each one is opened, filled, <b>submitted</b> and closed on its own, then the next opens. Multi-step forms and anything it can't finish are moved to the Needs attention tab with the reason. Jobs already applied, rejected, hidden or closed are skipped.
+              Opens <b>{jobs.length}</b> job{jobs.length === 1 ? "" : "s"} one at a time (max 100). Each one is opened, filled, <b>submitted</b> and closed on its own, then the next opens. Before each submit the extension shows the answers with a 10-second countdown you can cancel (extension setting "Pause before submit"); while the server runs in dry-run mode it stops at "would submit" and sends nothing. Multi-step forms and anything it can't finish are moved to the Needs attention tab with the reason. Jobs already applied, rejected, hidden or closed are skipped.
             </p>
             <p className="text-xs text-muted">Answers come from your profile and answer bank only, no AI guesses. If a form asks something new, it stops on that tab and asks you; your answer is saved for next time. Skip or Stop at any time.</p>
             <div className="flex justify-end gap-2">

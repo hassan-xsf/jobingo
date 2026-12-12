@@ -76,7 +76,7 @@ Keep `DRY_RUN=true` in `.env` while you test. Auto-apply and email sending then 
 
 | | |
 | --- | --- |
-| **What** | It fills application forms from your profile, the answer bank and your CVs, and attaches the right CV. It asks the AI only for questions it hasn't seen, all in one call. It learns the answers you edit before you submit, and records the application. **You always click Submit.** It can also save the job you're looking at. Tested live on Greenhouse and Lever. Ashby, Workday, SmartRecruiters, Workable and Indeed Apply have adapters built. Other sites use a generic filler. |
+| **What** | It fills application forms from your profile, the answer bank and your CVs, and attaches the right CV. It asks the AI only for questions it hasn't seen, all in one call. It learns only the answers you typed or changed before you submit, and records the application against its Jobingo job. With **Fill**, you click Submit; only **Auto apply all** (below) submits for you. Work authorization and sponsorship are answered per country from **Countries you can work in without sponsorship** on your profile (the country named in the question, else the job's location); when it can't tell, the field is left for you. Work authorization, self-ID, links and referral names never go to AI. It warns "You applied to this on <date>" on a job you already applied to, and fills forms inside iframes. Tested live on Greenhouse and Lever. Every other site (Ashby, Workday, SmartRecruiters, Workable, Indeed Apply...) uses the same generic filler, with no site-specific adapters, and isn't tested live yet. |
 | **Automated** | `extension/test/e2e.ts`: a local form fixture (text fields, selects, radios, React-controlled inputs, file upload, and a field you already typed in, which it doesn't overwrite), learning on submit, and a real public Lever form that it fills but never submits. |
 | **By hand** | Run `npm run ext:build`. Open `chrome://extensions`, turn on Developer mode, click **Load unpacked**, and choose `extension/dist`. Sign in from the popup. Open any Greenhouse or Lever job's apply page and click the Jobingo widget. Check the fields and the attached CV, but don't submit. |
 
@@ -84,15 +84,23 @@ Keep `DRY_RUN=true` in `.env` while you test. Auto-apply and email sending then 
 
 | | |
 | --- | --- |
-| **What** | The gear icon in the popup: background search on or off, how often (5, 15, 30 or 60 minutes), which sources this browser may fetch, the floating button, auto-fill for opened matches, multi-step filling, AI for new questions, and CV attaching. Saved in the browser and applied immediately. |
+| **What** | The gear icon in the popup: background search on or off, how often (5, 15, 30 or 60 minutes), which sources this browser may fetch, the floating button, auto-fill for opened matches, multi-step filling, AI for new questions, CV attaching, and **Pause before submit** for Auto apply all (on by default). Saved in the browser and applied immediately. |
 | **Automated** | `extension/test/e2e.ts` checks the settings source list matches the sources the browser runs. |
 | **By hand** | Open the popup, click the gear. Turn off **Show the Jobingo button**: the panel disappears from open job pages. Untick LinkedIn and run **Find jobs now**: the summary has no LinkedIn. Turn off **Ask AI for new questions** and fill a form: only answer-bank answers appear. |
+
+## 7b. Auto apply all (the extension submits)
+
+| | |
+| --- | --- |
+| **What** | **Auto apply all** on the Jobs page hands the filtered jobs (max 100) to the extension, which opens them one at a time, fills each and **clicks Submit itself**. Before the click it shows the filled answers with a 10-second countdown and a **Cancel** button (setting **Pause before submit**, on by default; Cancel leaves the form for you to submit). It never clicks Submit while a field is `:invalid`, `aria-invalid` or required and empty: the banner names the first one and waits for you. A job you already applied to is skipped. While the server runs with `DRY_RUN=true` it fills everything, records a dry-run fill, says "Dry run: would submit" and never clicks. Multi-step forms and forms it can't finish go to **Needs attention** with the reason. |
+| **Automated** | `extension/test/e2e.ts`: one tab at a time, stop, a new question asked and learned, multi-step parked, already-applied skipped, dry run never submits, pause lists answers and Cancel holds the form. |
+| **By hand** | Keep `DRY_RUN=true`. On `/jobs`, filter to a couple of jobs and click **Auto apply all**: each tab fills, shows "Dry run: would submit" and closes without submitting. |
 
 ## 8. Apply to top matches (in the user's browser)
 
 | | |
 | --- | --- |
-| **What** | In the popup, pick 3, 5, 10 or 20 and click **Open and fill**. Your best unapplied matches above your minimum score open in background tabs and fill themselves. A job opened in the last 7 days isn't reopened. |
+| **What** | In the popup, pick 3, 5, 10 or 20 and click **Open and fill**. Your best unapplied matches above your minimum score open in background tabs and fill themselves. A job opened in the last 7 days isn't reopened. Only a real submit removes a job for good; a skipped, failed or dry-run attempt comes back after 7 days, or sooner once you change your profile. |
 | **Automated** | `ext/api.check.ts` (queue contents, and an applied job leaves the queue) and the queue step in `extension/test/e2e.ts` |
 | **By hand** | Once you have scored jobs, click **Open and fill** with 3. Three tabs open and fill. Click it again: it says "No new matches". |
 
@@ -100,7 +108,7 @@ Keep `DRY_RUN=true` in `.env` while you test. Auto-apply and email sending then 
 
 | | |
 | --- | --- |
-| **What** | A headless browser on the server fills hosted ATS forms that have no captcha and submits them. It's off by default for every user. It respects a daily cap and a minimum score, saves a screenshot of every form, and doesn't submit while `DRY_RUN=true`. Several users share one browser. A hosted instance can turn it off for everyone by leaving `auto-apply` out of `WORKER_JOBS`. |
+| **What** | A headless browser on the server fills hosted ATS forms that have no captcha and submits them. It's off by default for every user. It respects a daily cap and a minimum score (the job page's **Auto-apply** button too, with a limit on browsers open at once), never applies twice to the same job, saves a screenshot of every form, and doesn't submit while `DRY_RUN=true`. Before an attempt counts as filled it checks the page itself for invalid or empty required fields; anything left (including self-ID questions without a decline option and work-authorization questions it can't answer, which never go to AI) makes it "skipped: needs you". Skipped and dry-run attempts are retried after 7 days or a profile change. Several users share one browser. A hosted instance can turn it off for everyone by leaving `auto-apply` out of `WORKER_JOBS`. |
 | **Automated** | `apply/auto.check.ts` and `apply/match.check.ts`. If the browser can't launch, the run records one clear failure note instead of crashing. |
 | **By hand** | Keep `DRY_RUN=true`. On `/settings`, turn on auto-apply for your user, then run `npm run job -- auto-apply --user <id>`. Check `screenshots/` and `/runs`. |
 
