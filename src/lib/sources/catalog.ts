@@ -1,6 +1,7 @@
 import { arcSource, landingjobsSource, reedSource, simplyhiredSource, talentSource, ycSource } from "./aggregators";
 import { arbeitnowSource } from "./arbeitnow";
 import { ashbySource } from "./ashby";
+import { bamboohrSource } from "./bamboohr";
 import { baytSource } from "./bayt";
 import { breezySource } from "./breezy";
 import { jobspressoSource, nodeskSource, pythonorgSource, remotefirstSource, vuejobsSource } from "./feeds";
@@ -21,8 +22,11 @@ import { remotiveSource } from "./remotive";
 import { simplifySource } from "./simplify";
 import { smartrecruitersSource } from "./smartrecruiters";
 import { TAB_BOARDS } from "./tab-boards";
+import { teamtailorSource } from "./teamtailor";
 import type { JobSource } from "./types";
 import { workableSource } from "./workable";
+import { workdaySource } from "./workday";
+import { zohoSource } from "./zoho";
 
 /**
  * Every source both the server and the extension can run (browser-safe: no Node, env or DB imports).
@@ -73,6 +77,10 @@ export const catalog = (indeed: JobSource): JobSource[] => [
   workableSource,
   breezySource,
   recruiteeSource,
+  workdaySource,
+  bamboohrSource,
+  teamtailorSource,
+  zohoSource,
   // Plain-HTML boards read by the generic card reader (Mustakbil, Jobz.pk, Job Bank…).
   ...HTML_BOARDS,
   // Real-browser boards: the extension opens these in background tabs.

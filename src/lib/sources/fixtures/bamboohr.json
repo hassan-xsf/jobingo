@@ -1,0 +1,87 @@
+{
+ "meta": {
+  "totalCount": 6
+ },
+ "result": [
+  {
+   "id": "82",
+   "jobOpeningName": "Associate DevOps Engineer",
+   "departmentId": "18682",
+   "departmentLabel": "DevOps",
+   "employmentStatusLabel": "Full Time",
+   "employmentType": null,
+   "location": {
+    "city": "Lahore",
+    "state": "Punjab"
+   },
+   "atsLocation": {
+    "country": null,
+    "state": null,
+    "province": null,
+    "city": null
+   },
+   "isRemote": null,
+   "locationType": "0"
+  },
+  {
+   "id": "116",
+   "jobOpeningName": "Talent Acquisition Specialist",
+   "departmentId": null,
+   "departmentLabel": null,
+   "employmentStatusLabel": "Full Time",
+   "employmentType": null,
+   "location": {
+    "city": "Lahore",
+    "state": "Punjab"
+   },
+   "atsLocation": {
+    "country": null,
+    "state": null,
+    "province": null,
+    "city": null
+   },
+   "isRemote": null,
+   "locationType": "0"
+  },
+  {
+   "id": "220",
+   "jobOpeningName": "Senior SCM Functional Consultant",
+   "departmentId": null,
+   "departmentLabel": null,
+   "employmentStatusLabel": "Full Time",
+   "employmentType": null,
+   "location": {
+    "city": "Lahore",
+    "state": "Punjab"
+   },
+   "atsLocation": {
+    "country": null,
+    "state": null,
+    "province": null,
+    "city": null
+   },
+   "isRemote": null,
+   "locationType": "0"
+  },
+  {
+   "id": "248",
+   "jobOpeningName": "OTM/GTM Architect",
+   "departmentId": null,
+   "departmentLabel": null,
+   "employmentStatusLabel": "Full Time",
+   "employmentType": null,
+   "location": {
+    "city": null,
+    "state": null
+   },
+   "atsLocation": {
+    "country": null,
+    "state": null,
+    "province": null,
+    "city": null
+   },
+   "isRemote": null,
+   "locationType": "1"
+  }
+ ]
+}

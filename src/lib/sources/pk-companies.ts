@@ -1,17 +1,17 @@
 import * as cheerio from "cheerio";
 import { pkOrRemote, toDate } from "./ats-common";
 import { parseFeed } from "./feeds";
-import { agoToDate } from "./remote-boards";
 import type { JobSource, RawJob } from "./types";
 import { cached, detectJobType, detectRemote, fetchJson, fetchText, matchesQuery, pLimit, stripHtml } from "./util";
 
 /**
  * Big Pakistani employers' own career sites, on ATSs the generic ATS sources don't cover: Oracle HCM, SAP
- * SuccessFactors (classic XML and career-site RSS), Workday, JazzHR, Hirestream, Pinpoint, Zoho Recruit, plus two
- * plain HTML pages. One reader per ATS; a company is one line in COMPANIES. Only Pakistan / remote jobs are kept.
+ * SuccessFactors (classic XML and career-site RSS), JazzHR, Hirestream, Pinpoint, plus two plain HTML pages
+ * (Workday and Zoho Recruit employers are ATS sources of their own: workday.ts, zoho.ts). One reader per ATS; a
+ * company is one line in COMPANIES. Only Pakistan / remote jobs are kept.
  */
 
-type Ats = "oracle" | "sfxml" | "sfrss" | "workday" | "jazzhr" | "hirestream" | "pinpoint" | "zoho" | "afiniti" | "mobilink";
+type Ats = "oracle" | "sfxml" | "sfrss" | "jazzhr" | "hirestream" | "pinpoint" | "afiniti" | "mobilink";
 
 export interface Company {
   name: string;
@@ -19,7 +19,7 @@ export interface Company {
   ats: Ats;
   /** ATS host (https://…), or the page for the HTML readers. */
   url: string;
-  /** Oracle site number, SuccessFactors company id / RSS keywords, Workday site, JazzHR slug, Zoho page name. */
+  /** Oracle site number, SuccessFactors company id / RSS keywords, JazzHR slug. */
   site?: string;
   /** The board only lists Pakistan jobs, so a branch name or blank location still means Pakistan. */
   pkOnly?: boolean;
@@ -33,18 +33,10 @@ export const COMPANIES: Company[] = [
   { name: "Engro", domain: "engro.com", ats: "sfrss", url: "https://engrocorp.jobs.hr.cloud.sap", pkOnly: true },
   // Global board: the RSS keyword search narrows it to Pakistan postings.
   { name: "Nestlé Pakistan", domain: "nestle.pk", ats: "sfrss", url: "https://jobdetails.nestle.com", site: "Pakistan" },
-  { name: "Unilever Pakistan", domain: "unilever.pk", ats: "workday", url: "https://unilever.wd3.myworkdayjobs.com", site: "Unilever_Experienced_Professionals" },
-  { name: "GSK Pakistan", domain: "gsk.com", ats: "workday", url: "https://gsk.wd5.myworkdayjobs.com", site: "GSKCareers" },
-  { name: "Abbott Pakistan", domain: "abbott.com", ats: "workday", url: "https://abbott.wd5.myworkdayjobs.com", site: "abbottcareers" },
-  { name: "S&P Global", domain: "spglobal.com", ats: "workday", url: "https://spgi.wd5.myworkdayjobs.com", site: "SPGI_Careers" },
-  { name: "A.F. Ferguson (PwC Pakistan)", domain: "pwc.com.pk", ats: "workday", url: "https://pwc.wd3.myworkdayjobs.com", site: "Global_Experienced_Careers" },
-  { name: "Maersk", domain: "maersk.com", ats: "workday", url: "https://maersk.wd3.myworkdayjobs.com", site: "Maersk_Careers" },
   { name: "VentureDive", domain: "venturedive.com", ats: "jazzhr", url: "https://app.jazz.co", site: "venturedive" },
   { name: "10Pearls", domain: "10pearls.com", ats: "jazzhr", url: "https://app.jazz.co", site: "10pearls" },
   { name: "Arbisoft", domain: "arbisoft.com", ats: "hirestream", url: "https://arbisoft.hirestream.io" },
   { name: "Emumba", domain: "emumba.com", ats: "pinpoint", url: "https://emumba.pinpointhq.com" },
-  { name: "Techlogix", domain: "techlogix.com", ats: "zoho", url: "https://techlogix.zohorecruit.com", site: "Careers" },
-  { name: "Tkxel", domain: "tkxel.com", ats: "zoho", url: "https://tkxel.zohorecruit.com", site: "Careers" },
   { name: "Afiniti", domain: "afiniti.com", ats: "afiniti", url: "https://www.afiniti.com/jobs/" },
   { name: "Mobilink Microfinance Bank", domain: "mobilinkbank.com", ats: "mobilink", url: "https://careers.mobilinkbank.com/Careers", pkOnly: true },
 ];
@@ -132,20 +124,6 @@ export const parseSfRss = (c: Company, xml: string): RawJob[] =>
     return [job(c, { id: /\/(\d+)\/?$/.exec(url)?.[1], url, title: m[1], location: m[2].replace(/,\s*\d{4,}\s*$/, ""), description: stripHtml(i.html), postedAt: i.date })];
   });
 
-interface WorkdayPosting {
-  title: string;
-  externalPath: string;
-  locationsText?: string;
-  postedOn?: string;
-  remoteType?: string;
-}
-/** "Posted Today" / "Posted Yesterday" / "Posted 3 Days Ago" ("30+ Days Ago" stays unknown). */
-const wdDate = (s = "", now = Date.now()) => (/today/i.test(s) ? new Date(now) : /yesterday/i.test(s) ? new Date(now - 86_400_000) : agoToDate(s, now));
-export const parseWorkday = (c: Company, postings: WorkdayPosting[], now = Date.now()): RawJob[] =>
-  postings.map((p) =>
-    job(c, { id: p.externalPath.split("_").pop(), url: `${c.url}/en-US/${c.site}${p.externalPath}`, title: p.title, location: p.locationsText ?? "", remote: /remote/i.test(p.remoteType ?? ""), postedAt: wdDate(p.postedOn, now) }),
-  );
-
 /** JazzHR XML export; the job id embeds its post time: job_20261117064212_… */
 export const parseJazz = (c: Company, xml: string): RawJob[] =>
   blocks(xml, "job").map((b) => {
@@ -191,22 +169,6 @@ export const parsePinpoint = (c: Company, data: PinpointJob[]): RawJob[] =>
     }),
   );
 
-interface ZohoJob {
-  id: string;
-  Posting_Title: string;
-  $url: string;
-  City?: string | null;
-  State?: string | null;
-  Country?: string | null;
-  Remote_Job?: string | boolean | null;
-}
-export const parseZoho = (c: Company, data: ZohoJob[]): RawJob[] =>
-  data.map((z) => {
-    const remote = z.Remote_Job === true || z.Remote_Job === "Yes";
-    const loc = [z.City, z.State, z.Country].filter(Boolean).join(", ");
-    return job(c, { id: z.id, url: z.$url.replace(/\?source=.*$/, ""), title: z.Posting_Title, location: loc || (remote ? "Remote" : ""), remote });
-  });
-
 export const parseAfiniti = (c: Company, html: string): RawJob[] => {
   const $ = cheerio.load(html);
   return $(".job_row[data-location]")
@@ -234,22 +196,6 @@ export const parseMobilink = (c: Company, html: string): RawJob[] => {
 
 const oracleUrl = (c: Company) => `${c.url}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber=${c.site},limit=200,sortBy=POSTING_DATES_DESC`;
 
-async function readWorkday(c: Company): Promise<RawJob[]> {
-  const tenant = new URL(c.url).hostname.split(".")[0];
-  const all: WorkdayPosting[] = [];
-  // Global boards: the search for "Pakistan" keeps it to a page or two; pkOrRemote then drops stray matches.
-  for (let offset = 0; offset < 100; offset += 20) {
-    const r = await fetchJson<{ total?: number; jobPostings?: WorkdayPosting[] }>(`${c.url}/wday/cxs/${tenant}/${c.site}/jobs`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ limit: 20, offset, searchText: "Pakistan", appliedFacets: {} }),
-    });
-    all.push(...(r.jobPostings ?? []));
-    if (!r.jobPostings?.length || offset + 20 >= (r.total ?? 0)) break;
-  }
-  return parseWorkday(c, all);
-}
-
 async function readHirestream(c: Company): Promise<RawJob[]> {
   const all: HirestreamJob[] = [];
   let next: string | null = `${c.url}/api/v1/jobs/published-jobs/`;
@@ -265,11 +211,9 @@ const READ: Record<Ats, (c: Company) => Promise<RawJob[]>> = {
   oracle: async (c) => parseOracle(c, await fetchJson(oracleUrl(c))),
   sfxml: async (c) => parseSfXml(c, await fetchText(`${c.url}/career?company=${c.site}&career_ns=job_listing_summary&resultType=XML`)),
   sfrss: async (c) => parseSfRss(c, await fetchText(`${c.url}/services/rss/job/?locale=en_US&keywords=${encodeURIComponent(c.site ?? "")}`)),
-  workday: readWorkday,
   jazzhr: async (c) => parseJazz(c, await fetchText(`${c.url}/feeds/export/jobs/${c.site}`)),
   hirestream: readHirestream,
   pinpoint: async (c) => parsePinpoint(c, (await fetchJson<{ data: PinpointJob[] }>(`${c.url}/postings.json`)).data),
-  zoho: async (c) => parseZoho(c, (await fetchJson<{ data?: ZohoJob[] }>(`${c.url}/recruit/v2/public/Job_Openings?pagename=${c.site}&source=CareerSite`)).data ?? []),
   afiniti: async (c) => parseAfiniti(c, await fetchText(c.url)),
   mobilink: async (c) => parseMobilink(c, await fetchText(c.url)),
 };

@@ -1,0 +1,33 @@
+{
+ "result": {
+  "jobOpening": {
+   "jobOpeningShareUrl": "https://gosaas.bamboohr.com/careers/82",
+   "jobOpeningName": "Associate DevOps Engineer",
+   "jobOpeningStatus": "Open",
+   "jobCategoryId": null,
+   "departmentId": "18682",
+   "departmentLabel": "DevOps",
+   "employmentStatusLabel": "Full Time",
+   "employmentType": null,
+   "location": {
+    "city": "Lahore",
+    "state": "Punjab",
+    "postalCode": "54792",
+    "addressCountry": "Pakistan"
+   },
+   "atsLocation": {
+    "country": null,
+    "countryId": null,
+    "state": null,
+    "city": null
+   },
+   "description": "<p><span style=\"font-size: 16px\">GoSaaS is an Oracle partner specializing in the implementation of Oracle Fusion Cloud solutions. We are headquartered in the USA with additional offices in Canada and Malaysia as well as a strong presence in Pakistan and India. Our consistent ranking among the USA's fastest-growing companies and Fortune 5000 recognition for three consecutive years attest to our commitment to innovation and customer satisfaction. </span></p>\n<p><br></p>\n<p><span style=\"font-size: ",
+   "compensation": null,
+   "datePosted": "2022-08-26",
+   "minimumExperience": "Entry-level",
+   "locationType": "0",
+   "seekPromoted": false,
+   "aiProcessingDisclosureEnabled": false
+  }
+ }
+}
