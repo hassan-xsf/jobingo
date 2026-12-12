@@ -1,4 +1,4 @@
-import { pickOption } from "@/lib/apply/match";
+import { pickOption, strongMatch } from "@/lib/apply/match";
 
 /**
  * Runs in the page's own JS world (manifest "world": "MAIN"). react-select ignores synthetic (untrusted) clicks/keys on
@@ -69,7 +69,9 @@ document.addEventListener(
     void (async () => {
       const opts = await optionsFor(inst, req.query ?? "");
       const labels = opts.map((o) => labelOf(inst, o));
-      const pick = pickOption(req.value ?? "", labels);
+      // Only the same thing, never a shared word ("Aalborg University" for "University of Texas").
+      const loose = pickOption(req.value ?? "", labels);
+      const pick = loose && strongMatch(req.value ?? "", loose) ? loose : null;
       if (pick) inst.selectOption(opts[labels.indexOf(pick)]);
       done({ chosen: pick });
     })().catch(() => done({ chosen: null }));

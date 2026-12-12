@@ -44,7 +44,8 @@ Bring your own key: **OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, Cerebr
 - **Daily token budget** per user, with every call logged in the AI usage view.
 
 ### Apply
-- **Chrome extension.** Autofills application forms on **Greenhouse and Lever** (tested live), **Ashby, Workday, SmartRecruiters, Workable and Indeed Apply** (adapters built, not yet tested on live forms), plus a generic filler for other sites. It attaches the right CV and fills from your profile and the answer bank, asking the AI only for new questions. **You review the form and click Submit.** It can also save the job you're looking at into Jobingo.
+- **Chrome extension.** Autofills application forms with one generic filler (labels, selects, radios, checkboxes, react-select comboboxes, file uploads, forms inside iframes). Tested live on **Greenhouse and Lever**; Ashby, Workday, SmartRecruiters, Workable, Indeed Apply and other sites use the same filler and are not yet tested on live forms (there are no site-specific adapters). It attaches the right CV and fills from your profile and the answer bank, asking the AI only for new questions. Work authorization, sponsorship, self-ID questions, links and referral names are never guessed by AI. With **Fill**, **you review the form and click Submit.** It can also save the job you're looking at into Jobingo.
+- **Auto apply all (extension, submits for you).** From the Jobs page, the extension works through the filtered jobs one tab at a time: it opens each one, fills it and **clicks Submit itself**. Before it clicks it shows the filled answers with a 10-second countdown and a **Cancel** button (setting **Pause before submit**, on by default). It never submits while a required or invalid field is left (it asks you instead), never submits a job you already applied to, and while the server runs with `DRY_RUN=true` it stops at "Dry run: would submit" and sends nothing. Multi-step forms and anything it can't finish go to Needs attention.
 - **Apply to top matches from the extension.** In the popup, pick 3, 5, 10 or 20 and click **Open and fill**. Your best unapplied matches open in background tabs in your own browser and fill themselves. You go through the tabs and click Submit. This puts no browser load on the server, and it runs on your own IP with your own logins.
 - **Server auto-apply (opt-in, per user).** A headless browser on the server fills and submits hosted ATS forms that have no captcha. A hosted instance can turn it off for everyone with `WORKER_JOBS` (leave out `auto-apply`). It respects a daily cap and a minimum fit score, takes a screenshot of every form, and runs dry by default.
 
@@ -126,6 +127,7 @@ The gear icon in the popup opens the extension's settings, which are saved in th
 | Keep filling multi-step forms | on | Fills each new step on Workday or Easy Apply. |
 | Ask AI for new questions | on | Off: answers come only from your answer bank. |
 | Attach my best CV | on | Attaches the CV that best matches the job. |
+| Pause before submit | on | Auto apply all lists the answers and counts down 10 s before it clicks Submit; Cancel leaves the form to you. |
 
 ---
 
@@ -189,7 +191,7 @@ flowchart LR
   D --> S[scoring<br/>rules, then AI rerank top N]
   S --> J[(jobs + user_jobs<br/>Postgres)]
   BR[Chrome extension<br/>runs searches in your browser] --> D
-  J --> EXT[Chrome extension<br/>autofill, you submit]
+  J --> EXT[Chrome extension<br/>autofill; Auto apply all submits<br/>after a cancellable countdown]
   J --> AA[auto-apply<br/>opt-in, dry run]
   J --> C[contact finder<br/>search + patterns + MX]
   C --> E[cold email<br/>your mailbox, caps, follow-ups]

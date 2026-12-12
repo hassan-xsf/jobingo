@@ -1,10 +1,10 @@
 import * as cheerio from "cheerio";
-import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, like, lt, or, sql, type AnyColumn } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { askJson } from "@/lib/ai";
+import { askJson, askText } from "@/lib/ai";
 import { lookupAnswers, saveAnswer } from "@/lib/answers";
-import { pickOption, type Bundle } from "@/lib/apply/match";
+import { classifyField, neverAi, pickOption, type Bundle } from "@/lib/apply/match";
 import { getSetting } from "@/lib/settings";
 import { getSearch, ingestSearch, STALE_MS } from "@/lib/discover";
 import { matchNewJobs } from "@/lib/discover/crawl";
@@ -72,13 +72,15 @@ export async function answerQuestions(userId: number, input: z.infer<typeof answ
   const out: Record<string, string> = {};
   const qs = [...new Map(input.questions.map((q) => [q.question, q])).values()];
   const bank = await lookupAnswers(userId, qs.map((q) => q.question));
-  const todo: typeof qs = [];
+  let todo: typeof qs = [];
   for (const q of qs) {
     const saved = bank.get(q.question);
     const value = saved && q.options?.length ? pickOption(saved, q.options) : saved;
     if (value) out[q.question] = value;
     else todo.push(q);
   }
+  // Self-ID, work authorization, links and referral names are the user's to answer: never guessed by AI.
+  todo = todo.filter((q) => !neverAi(q.question, classifyField({ label: q.question })));
   if (!todo.length || input.noAi || !(await getSetting(userId, "ai")).useAiForUnknownFields) return out;
 
   const { facts, profile } = await getBundle(userId);
@@ -113,6 +115,35 @@ export async function answerQuestions(userId: number, input: z.infer<typeof answ
   return out;
 }
 
+export const coverInput = z.object({
+  job: z.object({ title: z.string().max(300).default(""), company: z.string().max(200).default(""), description: z.string().max(20_000).default("") }),
+});
+
+/**
+ * One cover letter per job: a single smart-tier call through the AI layer (budget, usage log), cached in ai_cache by
+ * its prompt, so the same job and profile never pay twice. Only the candidate's real experience; null when AI is off.
+ */
+export async function coverLetter(userId: number, job: z.infer<typeof coverInput>["job"]): Promise<string | null> {
+  if (!(await getSetting(userId, "ai")).useAiForUnknownFields) return null;
+  const { profile } = await getBundle(userId);
+  const [cv] = await db.select({ text: schema.cvs.text }).from(schema.cvs).where(eq(schema.cvs.userId, userId)).orderBy(desc(schema.cvs.isDefault)).limit(1);
+  return askText({
+    userId,
+    task: "write_cover_note",
+    tier: "smart",
+    maxTokens: 700,
+    system:
+      "Write a cover letter for the candidate below, tailored to the job: 150-250 words, three short paragraphs, plain text, " +
+      "no placeholders or brackets, signed with the candidate's name. Use only experience, skills and facts that appear in the " +
+      "candidate's CV and profile. Never invent employers, titles, degrees, dates, numbers or skills; if something the job wants " +
+      "isn't there, don't claim it.\n\n" +
+      `Candidate: ${profile.fullName}, ${profile.headline}. Location: ${profile.location}. Skills: ${(profile.skills ?? []).slice(0, 40).join(", ")}.\n` +
+      `Summary: ${(profile.summary ?? "").slice(0, 600)}\nCV: ${(cv?.text ?? "").slice(0, 4000)}`,
+    user: `Job: ${job.title} at ${job.company}\n${job.description.slice(0, 3000)}`,
+    mock: () => `Dear ${job.company || "hiring"} team,\n\nI'm applying for the ${job.title || "open"} role.\n\nBest regards,\n${profile.fullName}`,
+  });
+}
+
 export const answersInput = z.object({
   pairs: z.array(z.object({ question: z.string().trim().min(1).max(1000), answer: z.string().trim().min(1).max(5000) })).max(100),
 });
@@ -137,41 +168,106 @@ export const applicationInput = z.object({
   company: z.string().max(200).default(""),
   status: z.enum(["filled", "submitted", "failed", "skipped"]).default("submitted"),
   cvId: z.number().int().nullable().optional(),
+  /** The Jobingo job the extension opened this tab for (verified against the user's own jobs). */
+  jobId: z.number().int().positive().nullish(),
+  /** Auto apply all stopped before Submit because the server runs with DRY_RUN. */
+  dryRun: z.boolean().optional(),
   fields: z.array(z.object({ label: z.string().max(500), value: z.string().max(5000), source: z.string().max(20) })).max(200).default([]),
 });
 
 /** URL without query/hash/trailing slash, and without /apply, so the apply page matches its job page. */
 export const urlKey = (u: string) => u.split(/[?#]/)[0].replace(/\/(apply|application)\/?$/i, "").replace(/\/+$/, "").toLowerCase();
 
-export async function recordApplication(userId: number, input: z.infer<typeof applicationInput>) {
-  const key = urlKey(input.url);
-  // Only jobs this user can see: shared ones, or their own private (#u) copy. Never another user's private row.
-  // The user's linked job wins over an unlinked shared one with the same URL.
+/** Greenhouse job behind an embed (?for=slug&token=id) or a company page (?gh_jid=id): matched by externalId "slug:id". */
+export function greenhouseRef(u: string): { slug: string | null; id: string } | null {
+  try {
+    const url = new URL(u);
+    const token = /(^|\.)greenhouse\.io$/.test(url.hostname) ? url.searchParams.get("token") : null;
+    const id = token ?? url.searchParams.get("gh_jid");
+    return id && /^\d+$/.test(id) ? { slug: token ? url.searchParams.get("for") : null, id } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The job an apply page belongs to. Only jobs this user can see: shared ones, or their own private (#u) copy, never
+ * another user's private row; the user's linked job wins over an unlinked shared one with the same URL.
+ * A jobId the extension passed counts only if it's one of the user's own jobs.
+ */
+export async function findJobForUrl(userId: number, url: string, jobId?: number | null): Promise<{ id: number } | null> {
+  if (jobId) {
+    const [own] = await db.select({ id: schema.userJobs.jobId }).from(schema.userJobs).where(and(eq(schema.userJobs.userId, userId), eq(schema.userJobs.jobId, jobId)));
+    if (own) return own;
+  }
+  const key = urlKey(url);
+  const gh = greenhouseRef(url);
+  const j = schema.jobs;
+  const byUrl = gh
+    ? and(eq(j.ats, "greenhouse"), gh.slug ? eq(j.externalId, `${gh.slug}:${gh.id}`) : like(j.externalId, `%:${gh.id}`))
+    : or(
+        sql`lower(regexp_replace(rtrim(split_part(${j.url}, '?', 1), '/'), '/(apply|application)$', '', 'i')) = ${key}`,
+        sql`lower(regexp_replace(rtrim(split_part(${j.applyUrl}, '?', 1), '/'), '/(apply|application)$', '', 'i')) = ${key}`,
+      );
   const [job] = await db
-    .select({ id: schema.jobs.id })
-    .from(schema.jobs)
-    .where(
-      and(
-        or(sql`lower(rtrim(split_part(${schema.jobs.url}, '?', 1), '/')) = ${key}`, sql`lower(regexp_replace(rtrim(split_part(${schema.jobs.applyUrl}, '?', 1), '/'), '/(apply|application)$', '', 'i')) = ${key}`),
-        or(sql`position('#u' in ${schema.jobs.fingerprint}) = 0`, sql`${schema.jobs.fingerprint} like ${`%#u${userId}`}`),
-      ),
-    )
-    .orderBy(sql`exists (select 1 from ${schema.userJobs} uj where uj."userId" = ${userId} and uj."jobId" = ${schema.jobs.id}) desc`, schema.jobs.id)
+    .select({ id: j.id })
+    .from(j)
+    .where(and(byUrl, or(sql`position('#u' in ${j.fingerprint}) = 0`, sql`${j.fingerprint} like ${`%#u${userId}`}`)))
+    .orderBy(sql`exists (select 1 from ${schema.userJobs} uj where uj."userId" = ${userId} and uj."jobId" = ${j.id}) desc`, j.id)
     .limit(1);
+  return job ?? null;
+}
+
+/** The user's real (not dry-run) submitted application to this job, if any. */
+export async function lastSubmitted(userId: number, jobId: number) {
+  const a = schema.applications;
+  const [row] = await db
+    .select({ id: a.id, createdAt: a.createdAt })
+    .from(a)
+    .where(and(eq(a.userId, userId), eq(a.jobId, jobId), eq(a.status, "submitted"), eq(a.dryRun, false)))
+    .orderBy(desc(a.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
+/** For the extension: "You applied to this on <date>" before it fills the form again. */
+export async function appliedBefore(userId: number, url: string, jobId?: number | null) {
+  const job = await findJobForUrl(userId, url, jobId);
+  const prior = job ? await lastSubmitted(userId, job.id) : null;
+  return { jobId: job?.id ?? null, appliedAt: prior?.createdAt ?? null };
+}
+
+/** Days before a skipped / failed / dry-run attempt is tried again (sooner if the profile changed since). */
+export const RETRY_DAYS = 7;
+
+/** SQL: the user never really submitted to this job, and hasn't tried it in the last RETRY_DAYS with the current profile. */
+export const notAttempted = (userId: number, jobId: AnyColumn) =>
+  sql`not exists (select 1 from ${schema.applications} a where a."userId" = ${userId} and a."jobId" = ${jobId} and ((a.status = 'submitted' and not a."dryRun") or (a."createdAt" > now() - make_interval(days => ${RETRY_DAYS}) and a."createdAt" > coalesce((select p."updatedAt" from ${schema.profiles} p where p."userId" = ${userId}), 'epoch'::timestamptz))))`;
+
+export async function recordApplication(userId: number, input: z.infer<typeof applicationInput>) {
+  let job = await findJobForUrl(userId, input.url, input.jobId);
+  // A real application to a page Jobingo didn't know yet: track it as the user's own (private) job.
+  if (!job && input.status === "submitted" && !input.dryRun && input.title && input.company) {
+    const [row] = await upsertJobs([{ source: "extension", url: input.url, applyUrl: input.url, title: input.title, company: input.company, ats: atsFromUrl(input.url) }], { untrustedFrom: userId });
+    if (row) job = { id: row.id };
+  }
   let cvId = input.cvId ?? null;
   if (cvId && !(await getCvFile(userId, cvId))) cvId = null;
-  const [app] = await db
-    .insert(schema.applications)
-    .values({ userId, jobId: job?.id ?? null, cvId, method: "extension", status: input.status, url: input.url, fields: input.fields })
-    .returning({ id: schema.applications.id });
-  if (job && input.status === "submitted") {
+  const submitted = input.status === "submitted" && !input.dryRun;
+  // One submitted row per (user, job): submitting the same job again updates it instead of adding a duplicate.
+  const prior = submitted && job ? await lastSubmitted(userId, job.id) : null;
+  const values = { cvId, status: input.status, url: input.url, fields: input.fields, dryRun: !!input.dryRun };
+  const [app] = prior
+    ? await db.update(schema.applications).set(values).where(eq(schema.applications.id, prior.id)).returning({ id: schema.applications.id })
+    : await db.insert(schema.applications).values({ userId, jobId: job?.id ?? null, method: "extension", ...values }).returning({ id: schema.applications.id });
+  if (job && submitted) {
     await linkUserJobs(userId, null, [job.id]);
     await db
       .update(schema.userJobs)
       .set({ status: "applied", appliedAt: new Date(), updatedAt: new Date(), ...(cvId ? { cvId } : {}) })
       .where(and(eq(schema.userJobs.userId, userId), eq(schema.userJobs.jobId, job.id)));
   }
-  return { id: app.id, jobId: job?.id ?? null };
+  return { id: app.id, jobId: job?.id ?? null, duplicate: !!prior };
 }
 
 export const queueResultInput = z.object({
@@ -214,7 +310,7 @@ export async function applyQueue(userId: number, n: number) {
         sql`${schema.userJobs.status} in ('new', 'saved')`,
         eq(schema.jobs.closed, false),
         sql`${fit} >= ${minScore}`,
-        sql`not exists (select 1 from ${schema.applications} a where a."userId" = ${userId} and a."jobId" = ${schema.jobs.id} and a.status in ('submitted', 'filled'))`,
+        notAttempted(userId, schema.jobs.id),
       ),
     )
     .orderBy(desc(fit))
