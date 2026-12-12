@@ -181,6 +181,8 @@ assert.equal(pickOption("0", ["Less than 1 year", "1-2 years"]), "Less than 1 ye
 assert.equal(pickOption("Female", ["Male", "Non-binary"]), null, "male is not inside female");
 assert.equal(pickOption("BSc Computer Science", ["High School", "Bachelor's Degree", "Master's Degree"]), "Bachelor's Degree");
 assert.equal(pickOption("No", ["Yes", "No, I don't want to relocate"]), "No, I don't want to relocate");
+assert.equal(pickOption("Lahore, Pakistan", ["United States of America", "Pakistan", "Other"], "location"), "Pakistan", "location list of countries");
+assert.equal(classifyField({ label: "Preferred First & Last Name" }), "fullName");
 assert.ok(strongMatch("4", "3-5 years"));
 assert.ok(!strongMatch("No", "Not applicable"));
 assert.ok(!strongMatch("Lahore, Pakistan", "Lahore University of Management Sciences"));

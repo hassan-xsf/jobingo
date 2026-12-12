@@ -80,7 +80,7 @@ const RULES: [FieldKey | null, RegExp][] = [
   ["needsSponsorship", /sponsor|visa (status|support)|h-?1b/],
   ["workAuthorization", /(legally )?(authori[sz]ed|eligible|right) to work|work (authori[sz]ation|permit|eligibility)/],
   ["phoneCountry", /(phone|dial(ing)?|calling) ?(country ?)?code|\bcountry ?code\b|phone country/],
-  ["fullName", /preferred full name|full legal name/],
+  ["fullName", /preferred full name|full legal name|first (and|&) last name/],
   ["firstName", /first[ _-]?name|given[ _-]?name|fname|\bforename|preferred name/],
   ["lastName", /last[ _-]?name|family[ _-]?name|surname|lname/],
   ["email", /e-?mail/],
@@ -360,6 +360,9 @@ export function pickOption(value: string, options: string[], key?: FieldKey | nu
     }
     if (best) return best.o;
   }
+  // "Lahore, Pakistan" against a list of countries: the country it names.
+  const country = place && countriesIn(value)[0];
+  if (country && norm(country) !== v) return pickOption(country, options, key === "location" ? "country" : key);
   if (key === "country") return opts.find((x) => /^other\b/.test(x.n))?.o ?? null;
   return null;
 }
