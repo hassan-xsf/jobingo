@@ -223,7 +223,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                       </td>
                       <td className="px-4 py-2">
                         <div className="flex items-center justify-end gap-1">
-                          {r.closed ? null : <ApplyButton jobId={r.jobId} url={r.applyUrl} />}
+                          {r.closed ? null : <ApplyButton jobId={r.jobId} url={r.applyUrl} title={r.title} company={r.company} />}
                           <button
                             type="submit"
                             form="bulk"

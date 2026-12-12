@@ -70,7 +70,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         meta={<StatusPill status={uj.status} />}
         actions={
           <>
-            <ApplyButton jobId={jobId} url={applyUrl} variant="primary" size="sm" />
+            <ApplyButton jobId={jobId} url={applyUrl} title={job.title} company={job.company} variant="primary" size="sm" />
             {job.url !== applyUrl ? (
               <a href={job.url} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>
                 Posting

@@ -138,6 +138,43 @@ export async function autoApplyAction(_: ActionResult | null, fd: FormData): Pro
   }
 }
 
+/** Apply page opened without the extension: the job is "applying" until the user says whether they sent it. */
+export async function startManualApply(jobId: number): Promise<void> {
+  const userId = await requireUserId();
+  if (!Number.isInteger(jobId) || jobId <= 0) return;
+  const uj = schema.userJobs;
+  await db
+    .update(uj)
+    .set({ status: "applying", updatedAt: new Date() })
+    .where(and(eq(uj.userId, userId), eq(uj.jobId, jobId), inArray(uj.status, ["new", "saved", "attention"])));
+  revalidatePath("/jobs");
+  revalidatePath(`/jobs/${jobId}`);
+}
+
+/** "Yes, I applied": mark it applied and log a manual application (once: an already-applied job is left alone). */
+export async function confirmManualApply(jobId: number): Promise<ActionResult> {
+  try {
+    const userId = await requireUserId();
+    if (!Number.isInteger(jobId) || jobId <= 0) return fail("Job not found");
+    const uj = schema.userJobs;
+    const [row] = await db
+      .update(uj)
+      .set({ status: "applied", appliedAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(uj.userId, userId), eq(uj.jobId, jobId), notInArray(uj.status, [...TRACKED])))
+      .returning({ cvId: uj.cvId });
+    if (row) {
+      const [job] = await db.select({ url: sql<string>`coalesce(nullif(${schema.jobs.applyUrl}, ''), ${schema.jobs.url})` }).from(schema.jobs).where(eq(schema.jobs.id, jobId));
+      await db.insert(schema.applications).values({ userId, jobId, cvId: row.cvId, method: "manual", status: "submitted", url: job?.url });
+    }
+    revalidatePath("/jobs");
+    revalidatePath(`/jobs/${jobId}`);
+    revalidatePath("/applications");
+    return ok("Marked applied");
+  } catch (err) {
+    return toFailure(err);
+  }
+}
+
 /** Browse → open a job from the shared index: add it to the user's jobs (no search), then show its page. */
 export async function openJob(fd: FormData): Promise<void> {
   const userId = await requireUserId();
