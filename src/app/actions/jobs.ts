@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { autoApply } from "@/lib/apply/auto";
+import { autoApplyNow } from "@/lib/apply/auto";
 import { findContactsForJob } from "@/lib/contacts";
 import { requireUserId } from "@/lib/current-user";
 import { jobFilter, STATUSES, TRACKED, type JobParams } from "@/lib/jobs-filter";
@@ -129,7 +129,7 @@ export async function autoApplyAction(_: ActionResult | null, fd: FormData): Pro
   try {
     const owned = await ownedJobId(fd);
     if (!owned) return fail("Job not found");
-    const r = await autoApply(owned.userId, owned.jobId);
+    const r = await autoApplyNow(owned.userId, owned.jobId); // daily cap, concurrency and "already applied" guards
     revalidatePath(`/jobs/${owned.jobId}`);
     revalidatePath("/applications");
     return describe(r, "Auto-apply finished");

@@ -3,6 +3,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import { Download, FileText, MessageSquareText, Upload, UserRound } from "lucide-react";
 import { db, schema } from "@/db";
 import { requireUserId } from "@/lib/current-user";
+import { countriesIn } from "@/lib/apply/match";
 import { EEO_DEFAULT, FACT_FIELDS, FACT_KEYS } from "@/lib/cv/facts";
 import { deleteAnswer, deleteCv, saveAnswerAction, saveProfile, setDefaultCv, updateCv, uploadCv } from "@/app/actions/profile";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
@@ -40,7 +41,9 @@ export default async function ProfilePage() {
   const p = profile ?? { fullName: "", email: "", phone: "", location: "", headline: "", summary: "", links: {}, skills: [], facts: {} };
   const links = p.links as Record<string, string>;
   const facts = p.facts as Record<string, string>;
-  const custom = Object.entries(facts).filter(([k]) => !FACT_KEYS.includes(k));
+  // The old free-text "workAuthorization" fact moves into the per-country list (saved on the next Save).
+  if (!facts.workAuthCountries && facts.workAuthorization) facts.workAuthCountries = countriesIn(facts.workAuthorization).join(", ") || facts.workAuthorization;
+  const custom = Object.entries(facts).filter(([k]) => !FACT_KEYS.includes(k) && k !== "workAuthorization");
 
   return (
     <div className="space-y-6">

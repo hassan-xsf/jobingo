@@ -1,7 +1,8 @@
 /** Autofill facts the profile page asks for by name (profiles.facts keys). Anything else is a custom row. */
 export const FACT_FIELDS = [
-  { key: "workAuthorization", label: "Work authorization", placeholder: "e.g. US citizen, EU work permit" },
-  { key: "needsSponsorship", label: "Needs visa sponsorship", options: ["", "No", "Yes"] },
+  // Per country: "authorized to work in the US?" is answered Yes only if the US is listed (src/lib/apply/match.ts authAnswer).
+  { key: "workAuthCountries", label: "Countries you can work in without sponsorship", placeholder: "e.g. Pakistan, United Kingdom" },
+  { key: "needsSponsorship", label: "Needs visa sponsorship (when a question names no country)", options: ["", "No", "Yes"] },
   { key: "salaryExpectation", label: "Salary expectation", placeholder: "e.g. $90k-110k / 25 USD/h" },
   { key: "noticePeriod", label: "Notice period", placeholder: "e.g. 2 weeks" },
   { key: "earliestStartDate", label: "Earliest start date", placeholder: "e.g. 2027-01-15" },
