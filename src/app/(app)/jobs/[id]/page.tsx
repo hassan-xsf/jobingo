@@ -30,7 +30,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const { job, uj } = row;
 
   const [search] = uj.searchId ? await db.select().from(schema.searches).where(and(eq(schema.searches.id, uj.searchId), eq(schema.searches.userId, userId))) : [];
-  const [profile] = await db.select({ skills: schema.profiles.skills }).from(schema.profiles).where(eq(schema.profiles.userId, userId));
+  const [profile] = await db.select({ skills: schema.profiles.skills, facts: schema.profiles.facts }).from(schema.profiles).where(eq(schema.profiles.userId, userId));
   const cvList = await db
     .select({ id: schema.cvs.id, label: schema.cvs.label, keywords: schema.cvs.keywords, targetRoles: schema.cvs.targetRoles, isDefault: schema.cvs.isDefault })
     .from(schema.cvs)
@@ -40,6 +40,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
     cvKeywords: [...new Set(cvList.flatMap((c) => c.keywords))],
     titleTerms: cvList.flatMap((c) => c.targetRoles.split(",").map((s) => s.trim()).filter(Boolean)),
     search: search ?? { keywords: "", location: "", remoteOnly: false, jobType: "any", excludeKeywords: "" },
+    userYears: parseFloat(profile?.facts.yearsExperience ?? ""),
   });
 
   const companyMatch = job.companyDomain ? or(eq(schema.companies.domain, job.companyDomain), ilike(schema.companies.name, job.company)) : ilike(schema.companies.name, job.company);

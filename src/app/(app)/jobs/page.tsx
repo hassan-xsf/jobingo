@@ -55,7 +55,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       .from(uj)
       .innerJoin(j, eq(j.id, uj.jobId))
       .where(and(...base, statusCond))
-      .orderBy(desc(effective), desc(sql`coalesce(${j.postedAt}, ${j.firstSeenAt})`))
+      // Score 0 (excluded word, or far off) sinks below everything, even an older AI score.
+      .orderBy(sql`${uj.score} = 0`, desc(effective), desc(sql`coalesce(${j.postedAt}, ${j.firstSeenAt})`))
       .limit(PAGE_SIZE)
       .offset((page - 1) * PAGE_SIZE),
     db.select({ total: count() }).from(uj).innerJoin(j, eq(j.id, uj.jobId)).where(and(...base, statusCond)),

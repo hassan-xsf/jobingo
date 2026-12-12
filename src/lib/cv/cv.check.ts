@@ -4,7 +4,7 @@ import { deflateRawSync } from "node:zlib";
 import { extractCvText, readZipEntry } from "./extract";
 import { extractKeywords } from "./keywords";
 import { scoreCvForJob } from "./pick";
-import { parseCvRules } from "./parse";
+import { cvLocation, cvYears, parseCvRules } from "./parse";
 
 // ── keywords ────────────────────────────────────────────────────────────────
 const kw = extractKeywords("Built APIs in Node.js and TypeScript on AWS with PostgreSQL, Docker, C++ and C#. Javascript too. Used GraphQL. GraphQL!");
@@ -34,6 +34,29 @@ assert.equal(p.links.linkedin, "https://linkedin.com/in/janesmith");
 assert.equal(p.links.github, "https://github.com/janes");
 assert.equal(parseCvRules("# **Jane Smith**\nx").fullName, "Jane Smith", "markdown heading name");
 assert.equal(parseCvRules("x · github.com/jane-\ndoe\nSummary").links.github, "https://github.com/jane-doe", "PDF hyphen line-wrap rejoined");
+
+// ── years of experience and location ────────────────────────────────────────
+const now = new Date("2026-12-01");
+assert.equal(cvYears("Summary\nBackend developer with 4+ years of professional experience.", now), 4);
+const cv = [
+  "Ali Khan",
+  "Lahore, Pakistan | ali@mail.com",
+  "Experience",
+  "Software Engineer, Acme · Jan 2024 - Present",
+  "Intern, Foo Labs · Jun 2023 – Dec 2023",
+  "Freelance · 2024 - 2025", // inside the first, counted once
+  "Education",
+  "BSc Computer Science, FAST",
+  "2019 - 2023",
+].join("\n");
+assert.equal(cvYears(cv, now), 3.5, "Jun 2023 to Dec 2026, overlaps merged, education skipped");
+assert.equal(cvYears("Projects\nTodo app 2022 - 2023\nB.Sc. Software Engineering 2018 - 2022", now), 1, "degree line skipped");
+assert.equal(cvYears("Fresh graduate, eager to learn", now), null);
+assert.equal(cvYears("Worked 03/2020 - 06/2022", now), 2.5);
+assert.equal(cvLocation(cv), "Lahore, Pakistan");
+assert.equal(cvLocation("Sara\nKarachi · sara@mail.com"), "Karachi, Pakistan");
+assert.equal(cvLocation("Max\nBerlin, Germany"), "Berlin, Germany");
+assert.equal(cvLocation("Jane\njane@mail.com"), "");
 
 // ── docx (hand-built zip) ───────────────────────────────────────────────────
 function zip(files: Record<string, string>): Buffer {

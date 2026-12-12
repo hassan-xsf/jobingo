@@ -23,10 +23,18 @@ assert.ok(senior.score < 40, `senior ${senior.score}`);
 assert.ok(senior.reasons.includes("too senior"));
 
 const excluded = ruleScore(
-  { title: "Software Engineer Intern", description: "Requires active security clearance", location: "Remote", remote: true, jobType: "internship", postedAt: new Date() },
+  { title: "Software Engineer Intern (clearance required)", description: "", location: "Remote", remote: true, jobType: "internship", postedAt: new Date() },
   ctx,
 );
 assert.equal(excluded.score, 0);
+// Exclude words match the title only: a junior role whose description mentions "senior engineers" stays.
+const juniorCtx: ScoreContext = { ...ctx, search: { keywords: "junior software engineer", location: "", remoteOnly: false, jobType: "any", excludeKeywords: "senior, lead" } };
+const mentored = ruleScore(
+  { title: "Junior Software Engineer", description: "You'll be mentored by senior engineers and our tech lead. React, TypeScript.", location: "Lahore", remote: false, jobType: "fulltime", postedAt: new Date() },
+  juniorCtx,
+);
+assert.ok(mentored.score > 0, `mentored ${mentored.score}`);
+assert.equal(ruleScore({ title: "Senior Software Engineer", description: "", location: "", remote: false, jobType: "fulltime", postedAt: null }, juniorCtx).score, 0);
 
 const onsite = ruleScore(
   { title: "Software Engineer Intern", description: "React", location: "New York, NY", remote: false, jobType: "internship", postedAt: new Date() },
@@ -70,6 +78,18 @@ assert.equal(misfit(job("Software Engineer", "", "Lahore"), { ...fresher, locati
 assert.equal(misfit(job("Software Engineer", "", ""), fresher), null);
 assert.equal(misfit(job("Software Intern"), { ...fresher, experience: "senior" }), "too junior");
 assert.equal(misfit(job("Head of Engineering"), { ...fresher, experience: "mid" }), "wrong level");
+// The user's own years count even when the search's experience is "any".
+const anyCtx: ScoreContext = { profileSkills: ["react"], cvKeywords: [], search: { keywords: "software engineer", location: "", remoteOnly: false, jobType: "any", excludeKeywords: "", experience: "any" } };
+const plain = { title: "Software Engineer", description: "React", location: "", remote: false, jobType: "fulltime", postedAt: null };
+const base = ruleScore(plain, anyCtx).score;
+const fiveYears = ruleScore({ ...plain, description: "React. Minimum 5 years of professional experience." }, { ...anyCtx, userYears: 1 });
+assert.ok(fiveYears.score <= base - 25 && fiveYears.reasons.includes("asks for 5+ years"), `5y ${fiveYears.score}`);
+assert.equal(ruleScore({ ...plain, description: "React. 2 years of experience." }, { ...anyCtx, userYears: 1 }).score, base, "within a year is fine");
+assert.equal(ruleScore({ ...plain, description: "React. Minimum 5 years of experience." }, anyCtx).score, base, "unknown years: no penalty");
+const staff = ruleScore({ ...plain, title: "Staff Software Engineer" }, { ...anyCtx, userYears: 1 });
+assert.ok(staff.reasons.includes("too senior"), "staff title for a junior user");
+assert.ok(!ruleScore({ ...plain, title: "Staff Software Engineer" }, { ...anyCtx, userYears: 8 }).reasons.includes("too senior"));
+assert.ok(ruleScore({ ...plain, title: "Lead Engineer" }, { ...anyCtx, search: { ...anyCtx.search, experience: "junior" } }).reasons.includes("too senior"));
 assert.equal(experienceFromYears("0"), "none");
 assert.equal(experienceFromYears("2 years"), "junior");
 assert.equal(experienceFromYears(""), "any");

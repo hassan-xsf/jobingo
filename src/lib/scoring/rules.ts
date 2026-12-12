@@ -1,6 +1,7 @@
 /**
  * Free, rule-based job fit (0-100). Runs on every new job; only the top few ever reach the AI rerank.
- * Weights: title vs search keywords 40, skills 30, location/remote 10, job type 10, recency 10; seniority mismatch -35.
+ * Weights: title vs search keywords 40, skills 30, location/remote 10, job type 10, recency 10; seniority mismatch -35,
+ * asks for more years than the user has -25.
  */
 
 export interface ScoreJob {
@@ -15,9 +16,11 @@ export interface ScoreJob {
 export interface ScoreContext {
   profileSkills: string[];
   cvKeywords: string[];
-  search: { keywords: string; location: string; remoteOnly: boolean; jobType: string; excludeKeywords: string };
+  search: { keywords: string; location: string; remoteOnly: boolean; jobType: string; excludeKeywords: string; experience?: string };
   /** Extra title terms (e.g. from CV target roles). */
   titleTerms?: string[];
+  /** Profile years of experience (facts.yearsExperience); null/undefined = unknown. */
+  userYears?: number | null;
 }
 
 const GENERIC = new Set(["job", "jobs", "role", "position", "remote", "and", "or", "the", "a", "in", "for", "of", "with"]);
@@ -40,11 +43,12 @@ export function ruleScore(job: ScoreJob, ctx: ScoreContext): { score: number; re
   const text = `${job.title}\n${job.description}`.toLowerCase();
   const reasons: string[] = [];
 
+  // Title only: "we mentor junior and senior engineers" in a description must not exclude a junior role.
   const excluded = ctx.search.excludeKeywords
     .split(/[,\n]/)
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean)
-    .find((x) => has(text, x));
+    .find((x) => has(title, x));
   if (excluded) return { score: 0, reasons: [`excluded: "${excluded}"`] };
 
   // Title vs search keywords (40). Comma = alternatives ("react, frontend"); words inside one alternative all count.
@@ -102,10 +106,18 @@ export function ruleScore(job: ScoreJob, ctx: ScoreContext): { score: number; re
 
   let score = titlePts + skillPts + locPts + typePts + recPts;
 
-  const wantsJunior = want === "internship" || JUNIOR_WANTED.test(ctx.search.keywords);
+  // The user's level applies even when the search's experience is "any".
+  const xp = ctx.search.experience ?? "any";
+  const years = Number.isFinite(ctx.userYears) ? (ctx.userYears as number) : (LEVEL_YEARS[xp] ?? null);
+  const wantsJunior = want === "internship" || JUNIOR_WANTED.test(ctx.search.keywords) || xp === "none" || xp === "junior" || (years !== null && years < 3);
   if (wantsJunior && SENIOR.test(job.title) && !JUNIOR_WANTED.test(job.title)) {
     score -= 35;
     reasons.push("too senior");
+  }
+  const needed = years !== null ? yearsRequired(job.description) : null;
+  if (needed !== null && years !== null && needed > years + 1) {
+    score -= 25;
+    reasons.push(`asks for ${needed}+ years`);
   }
   if (want === "internship" && !/\bintern|co-?op|trainee|student/i.test(title) && job.jobType !== "internship") {
     score -= 15;
@@ -119,6 +131,8 @@ export function ruleScore(job: ScoreJob, ctx: ScoreContext): { score: number; re
 
 export const EXPERIENCE = { any: "Any level", none: "No experience (fresher / intern)", junior: "Junior (1-2 years)", mid: "Mid (3-5 years)", senior: "Senior (6+ years)" } as const;
 export type Experience = keyof typeof EXPERIENCE;
+/** Typical years for a level, when the profile has no number. */
+const LEVEL_YEARS: Record<string, number> = { none: 0, junior: 2, mid: 5 };
 
 /** Years of experience from the profile fact ("3", "3 years", "2.5") to a level. */
 export function experienceFromYears(years: string | undefined): Experience {

@@ -217,7 +217,7 @@ export async function scoreNewJobs(userId: number, search: typeof schema.searche
 
   const scored = jobs.map((j) => ({
     job: j,
-    ...ruleScore(j, { profileSkills: profile?.skills ?? [], cvKeywords, search, titleTerms }),
+    ...ruleScore(j, { profileSkills: profile?.skills ?? [], cvKeywords, search, titleTerms, userYears: parseFloat(profile?.facts.yearsExperience ?? "") }),
   }));
   for (const s of scored) {
     await db

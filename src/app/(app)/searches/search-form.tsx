@@ -113,7 +113,7 @@ export function SearchForm({ sources, initial, onDone, experience = "any" }: { s
             <option value="contract">Contract</option>
           </Select>
         </Field>
-        <Field label="Exclude keywords" hint="Comma separated; a job mentioning any scores 0" htmlFor={`ex-${uid}`}>
+        <Field label="Exclude keywords" hint="Comma separated; a job whose title has any scores 0 and goes to the bottom" htmlFor={`ex-${uid}`}>
           <Input id={`ex-${uid}`} name="excludeKeywords" defaultValue={v.excludeKeywords} maxLength={500} />
         </Field>
         <Field label="Max age (days)" htmlFor={`age-${uid}`}>
