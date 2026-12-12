@@ -1,12 +1,13 @@
 /**
  * Well-known companies on public ATS boards. Every slug was verified live (open jobs > 0) on 2026-11-20; the
  * Pakistani employers (Motive, Careem, Educative, Devsinc, JazzCash…) on 2026-11-26; the Pakistan / remote-first
- * additions and the Breezy and Recruitee boards on 2026-12-10.
+ * additions and the Breezy and Recruitee boards on 2026-12-10; BambooHR, Teamtailor, Zoho Recruit on 2026-12-12 (Workday
+ * sites moved over from pk-companies.ts, verified there on 2026-12-10).
  * The ats-search source adds more to the companies table as it discovers boards, so this list is only the starting set.
  * Contributors: add a line, keep it sorted by ats then slug.
  */
 export interface SeedCompany {
-  ats: "ashby" | "breezy" | "greenhouse" | "lever" | "recruitee" | "smartrecruiters" | "workable";
+  ats: "ashby" | "bamboohr" | "breezy" | "greenhouse" | "lever" | "recruitee" | "smartrecruiters" | "teamtailor" | "workable" | "workday" | "zoho";
   slug: string;
   name: string;
   domain?: string;
@@ -77,6 +78,8 @@ export const SEED_COMPANIES: SeedCompany[] = [
   { ats: "ashby", slug: "weaviate", name: "Weaviate" },
   { ats: "ashby", slug: "webflow", name: "Webflow" },
   { ats: "ashby", slug: "zapier", name: "Zapier" },
+  { ats: "bamboohr", slug: "educative", name: "Educative", domain: "educative.io" },
+  { ats: "bamboohr", slug: "gosaas", name: "GoSaaS" },
   { ats: "breezy", slug: "1001", name: "1001" },
   { ats: "breezy", slug: "dubizzlelabs", name: "Dubizzle Labs" },
   { ats: "breezy", slug: "firehorse", name: "Firehorse" },
@@ -265,6 +268,8 @@ export const SEED_COMPANIES: SeedCompany[] = [
   { ats: "smartrecruiters", slug: "Ubisoft2", name: "Ubisoft" },
   { ats: "smartrecruiters", slug: "WesternDigital", name: "Western Digital" },
   { ats: "smartrecruiters", slug: "Wix2", name: "Wix" },
+  { ats: "teamtailor", slug: "dubizzle", name: "Dubizzle" },
+  { ats: "teamtailor", slug: "softwarefinder.na", name: "Software Finder", domain: "softwarefinder.com" },
   { ats: "workable", slug: "1password", name: "Workable" },
   { ats: "workable", slug: "ajaia", name: "Ajaia" },
   { ats: "workable", slug: "autoleap", name: "AutoLeap" },
@@ -301,4 +306,14 @@ export const SEED_COMPANIES: SeedCompany[] = [
   { ats: "workable", slug: "tekenable", name: "TEKenable" },
   { ats: "workable", slug: "volga-partners", name: "Volga Partners" },
   { ats: "workable", slug: "zipdev", name: "Zipdev" },
+  // Workday slug: "{tenant}.{wdN}/{site}" (workday.ts).
+  { ats: "workday", slug: "abbott.wd5/abbottcareers", name: "Abbott Pakistan", domain: "abbott.com" },
+  { ats: "workday", slug: "gsk.wd5/GSKCareers", name: "GSK Pakistan", domain: "gsk.com" },
+  { ats: "workday", slug: "maersk.wd3/Maersk_Careers", name: "Maersk", domain: "maersk.com" },
+  { ats: "workday", slug: "pwc.wd3/Global_Experienced_Careers", name: "A.F. Ferguson (PwC Pakistan)", domain: "pwc.com.pk" },
+  { ats: "workday", slug: "spgi.wd5/SPGI_Careers", name: "S&P Global", domain: "spglobal.com" },
+  { ats: "workday", slug: "unilever.wd3/Unilever_Experienced_Professionals", name: "Unilever Pakistan", domain: "unilever.pk" },
+  { ats: "zoho", slug: "techlogix", name: "Techlogix", domain: "techlogix.com" },
+  { ats: "zoho", slug: "tkxel", name: "Tkxel", domain: "tkxel.com" },
+  { ats: "zoho", slug: "vfairs", name: "vFairs", domain: "vfairs.com" },
 ];

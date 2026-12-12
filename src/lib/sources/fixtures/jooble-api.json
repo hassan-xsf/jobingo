@@ -1,0 +1,29 @@
+{
+  "totalCount": 2,
+  "jobs": [
+    {
+      "title": "<b>React</b> Developer",
+      "location": "Lahore, Pakistan",
+      "snippet": "&nbsp;...We are hiring a <b>React</b> developer for a full time role...",
+      "salary": "PKR 250,000 per month",
+      "source": "rozee.pk",
+      "type": "Full-time",
+      "link": "https://jooble.org/desc/-1234567890123456789",
+      "company": "Acme Pvt Ltd",
+      "updated": "2026-12-10T12:00:00.0000000",
+      "id": -1234567890123456789
+    },
+    {
+      "title": "Data Analyst",
+      "location": "Remote",
+      "snippet": "Remote position for a data analyst.",
+      "salary": "",
+      "source": "example.com",
+      "type": "",
+      "link": "https://jooble.org/desc/42",
+      "company": "",
+      "updated": "",
+      "id": 42
+    }
+  ]
+}

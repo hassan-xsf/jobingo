@@ -1,9 +1,12 @@
 // Self-check for the feed factory, Pakistan boards and aggregators (shapes copied from the real pages).
 // Run: npx tsx src/lib/sources/more-boards.check.ts   (live: npx tsx src/lib/sources/boards.check.ts --live)
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { mapLanding, nextData, parseArc, parseReed, parseSimplyHired, parseTalent, parseYc } from "./aggregators";
 import { catalog } from "./catalog";
 import { feedSource, jobspressoSource, parseFeed, pythonorgSource, remotefirstSource, splitLast, vuejobsSource } from "./feeds";
+import { mapJooble } from "./jooble-api";
 import { jsonAfter, parseBrightSpyre, parseCareerOkay, parseRozee } from "./pakistan";
 import { REGIONS, type JobSource, type RawJob, type SourceQuery } from "./types";
 
@@ -133,5 +136,10 @@ assert.deepEqual([yc[0].title, yc[0].company, yc[0].url, yc[0].remote, yc[0].sal
 const ld = mapLanding([{ id: 1, title: "Java Developer", url: "https://landing.jobs/at/inscale/senior-java", type: "Full-time", remote: true, published_at: "2025-02-26T09:38:38Z", gross_salary_low: 50000, gross_salary_high: 67000, currency_code: "EUR", tags: ["Java"], locations: [{ city: "Lisbon", country_code: "PT" }] }]);
 ok(ld, "landingjobs", 1);
 assert.deepEqual([ld[0].company, ld[0].location, ld[0].salary], ["Inscale", "Remote (Lisbon, PT)", "EUR 50000-67000/year"]);
+
+// Jooble partner API (fixture follows its documented response; no key on the dev box): tags stripped, no-company rows dropped.
+const jb = mapJooble(JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "jooble-api.json"), "utf8")).jobs);
+ok(jb, "jooble-api", 1);
+assert.deepEqual([jb[0].title, jb[0].location, jb[0].jobType, jb[0].url, jb[0].postedAt?.toISOString().slice(0, 10)], ["React Developer", "Lahore, Pakistan", "fulltime", "https://jooble.org/desc/-1234567890123456789", "2026-12-10"]);
 
 console.log(`more-boards.check: OK (${cat.length} sources)`);

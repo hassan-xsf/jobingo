@@ -13,8 +13,9 @@ Volume matters, but sending hundreds of identical, irrelevant applications gets 
 ### Find jobs everywhere
 | Source | How |
 | --- | --- |
-| **Greenhouse, Lever, Ashby, SmartRecruiters, Workable** | Their public job-board APIs: free, structured and stable. A seed list of companies ships with the app, and discovery keeps adding more. |
-| **ATS web discovery** | Free web search (self-hosted [SearXNG](https://github.com/searxng/searxng), with DuckDuckGo as fallback) for queries like `site:jobs.lever.co "react intern"`, to find company boards you didn't know about. |
+| **Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Breezy, Recruitee, Workday, BambooHR, Teamtailor, Zoho Recruit** | Their public job-board APIs: free, structured and stable. A seed list of companies ships with the app, and discovery keeps adding more. |
+| **ATS web discovery** | Free web search (self-hosted [SearXNG](https://github.com/searxng/searxng), with DuckDuckGo as fallback) for queries like `site:jobs.lever.co "react intern"`, to find company boards you didn't know about. The `ats-discover` worker job also searches every ATS host for Pakistani cities and remote every 3 hours and adds each new board it sees. |
+| **Jooble API** (optional) | Jooble's free partner API, server-side, when `JOOBLE_API_KEY` is set (request a key at [jooble.org/api/about](https://jooble.org/api/about)). Without a key the source is left out. Careerjet's API isn't used: its v4 API wants each end user's IP and browser, which a shared server fetch doesn't have, and the old public API is closed. |
 | **LinkedIn** | LinkedIn's public, logged-out guest job search. No account is used. |
 | **Indeed** | A real browser, with a web-search fallback when Indeed shows a security check. Pakistani (and UAE, Saudi, Indian, UK, Canadian, Australian, German) locations use that country's site, e.g. `pk.indeed.com`. |
 | **Rozee.pk, BrightSpyre, CareerOkay** | Pakistani job boards, from their logged-out search pages. |
@@ -141,6 +142,7 @@ The gear icon in the popup opens the extension's settings, which are saved in th
 | `AI_MOCK` | `false` | `true` replaces every AI call with a built-in mock (tests/CI). |
 | `COLD_EMAIL` | `false` | `true` turns on contacts and cold email (pages, actions, worker jobs). |
 | `ADMIN_USERS` | (empty) | Comma-separated usernames that see the **Runs** page (background jobs for every user) and can run jobs from it. Everyone else gets a 404 and no nav link. Empty = nobody. |
+| `JOOBLE_API_KEY` | (empty) | Optional free [Jooble partner API](https://jooble.org/api/about) key. Set, it adds the server-only `jooble-api` source; empty, the source is skipped. |
 
 Worker-only variables:
 
@@ -225,7 +227,7 @@ Jobingo is a tool, and you are responsible for how you use it.
 
 ## Roadmap
 
-- More ATS adapters (Workday job search, iCIMS, Jobvite, BambooHR)
+- More ATS adapters (iCIMS, Jobvite, Personio)
 - Per-source and per-CV response-rate analytics
 - Interview tracking and calendar reminders
 - Firefox extension

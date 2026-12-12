@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:tt="https://teamtailor.com/locations">
+  <channel>
+    <title>Software Finder</title>
+    <description>Current Job Openings</description>
+    <link>https://softwarefinder.na.teamtailor.com/jobs</link>
+    <item>
+      <title>Director Business Development</title>
+      <description>&lt;p&gt;&lt;span&gt;&lt;strong&gt;About the Role&lt;/strong&gt;&lt;/span&gt;&lt;/p&gt;&lt;div&gt;&lt;p&gt;&lt;span&gt;Software Finder is seeking an accomplished commercial leader to build and scale its US Business Development function and strategic partnerships portfolio. This is a strategic leadership role with direct ownership of new vendor acquisition, revenue growth, market expansion and lead acquisition partnerships.&lt;/span&gt;&lt;/p&gt;&lt;p&gt;&lt;span&gt;The ideal candidate is a commercial builder with a proven track record of developing markets, building high-performing sales teams&lt;/p&gt;</description>
+      <pubDate>Mon, 30 Nov 2026 23:01:35 +0500</pubDate>
+      <link>https://softwarefinder.na.teamtailor.com/jobs/747575-director-business-development</link>
+      <remoteStatus>none</remoteStatus>
+      <guid>b46ae799-0b2b-473c-87f0-b2b511bc4274</guid>
+      <tt:locations>
+        <tt:location>
+          <tt:name>Spokane, WA</tt:name>
+          <tt:address>Software Finder</tt:address>
+          <tt:zip>99201</tt:zip>
+          <tt:city>Spokane</tt:city>
+          <tt:country>United States</tt:country>
+        </tt:location>
+      </tt:locations>
+      <tt:department>Business Development</tt:department>
+      <tt:role/>
+    </item>
+<item>
+      <title>Associate Director, Demand Generation</title>
+      <description>&lt;p&gt;&lt;strong&gt;Reports to:&lt;/strong&gt; Director Demand Generation&lt;br&gt;&lt;strong&gt;Location:&lt;/strong&gt; On-site, Lahore&lt;span&gt;&lt;br&gt;&lt;/span&gt;&lt;br&gt;&lt;span&gt;&lt;strong&gt;About the Role&lt;br&gt;&lt;/strong&gt;Software Finder is looking for a data-driven and results-oriented &lt;strong&gt;Associate Director, Demand Generation&lt;/strong&gt; to lead our global demand generation function, drive pipeline growth, and accelerate customer acquisition.&lt;br&gt;&lt;/span&gt;&lt;br&gt;&lt;span&gt;In this role, you will translate high-level revenue goals into mea&lt;/p&gt;</description>
+      <pubDate>Mon, 12 Oct 2026 18:10:42 +0500</pubDate>
+      <link>https://softwarefinder.na.teamtailor.com/jobs/718306-associate-director-demand-generation</link>
+      <remoteStatus>none</remoteStatus>
+      <guid>9fb76626-94f3-4706-9994-22cd8e444f55</guid>
+      <tt:locations>
+        <tt:location>
+          <tt:name>Lahore</tt:name>
+          <tt:address>34s Main Blvd Gulberg</tt:address>
+          <tt:zip>54920</tt:zip>
+          <tt:city>Lahore</tt:city>
+          <tt:country>Pakistan</tt:country>
+        </tt:location>
+      </tt:locations>
+      <tt:department>Demand Generation</tt:department>
+      <tt:role/>
+    </item>
+  </channel>
+</rss>

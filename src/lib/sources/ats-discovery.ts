@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { webSearch } from "@/lib/search";
 import { ashbyBoard, mapAshby } from "./ashby";
+import { bambooJob } from "./bamboohr";
 import { greenhouseJob } from "./greenhouse";
 import { leverJob } from "./lever";
 import { mapSmartRecruiters } from "./smartrecruiters";
@@ -11,6 +12,9 @@ import type { SeedCompany } from "./seed-companies";
 import type { JobSource, RawJob } from "./types";
 import { cached, fetchJson, matchesQuery, pLimit, slugToName } from "./util";
 import { mapWorkable } from "./workable";
+import { workdayJob } from "./workday";
+import { mapZoho, zohoBoard } from "./zoho";
+import { parseTeamtailor, teamtailorBoard } from "./teamtailor";
 
 export interface AtsRef {
   ats: SeedCompany["ats"];
@@ -18,7 +22,7 @@ export interface AtsRef {
   jobId: string | null;
 }
 
-const RESERVED = new Set(["embed", "api", "j", "jobs", "v1", "careers", "search", "www", "app", "help", "support", "marketing"]);
+const RESERVED = new Set(["embed", "api", "j", "jobs", "v1", "careers", "search", "www", "app", "help", "support", "marketing", "docs", "status", "documentation", "learn", "community"]);
 
 /** Posting / board URL → which ATS, board slug, posting id. Null for anything else. */
 export function parseAtsUrl(raw: string): AtsRef | null {
@@ -47,10 +51,21 @@ export function parseAtsUrl(raw: string): AtsRef | null {
   if (host === "jobs.smartrecruiters.com" || host === "careers.smartrecruiters.com") {
     return ok("smartrecruiters", parts[0], /^\d+/.exec(parts[1] ?? "")?.[0]);
   }
-  // {slug}.breezy.hr/p/{id}-{title}, {slug}.recruitee.com/o/{offer-slug}
-  const sub = /^([\w-]+)\.(breezy\.hr|recruitee\.com)$/.exec(host);
+  // {tenant}.wd5.myworkdayjobs.com/[en-US/]{site}/job/{place}/{title}_{id}: slug "{tenant}.wd5/{site}", jobId the "job/…" path.
+  const wd = /^([\w-]+)\.(wd\d+)\.myworkdayjobs\.com$/.exec(host);
+  if (wd) {
+    const [siteName, ...rest] = /^[a-z]{2}(-[A-Z]{2})?$/.test(parts[0] ?? "") ? parts.slice(1) : parts;
+    if (!siteName || siteName === "wday" || !/^[\w.-]+$/.test(siteName)) return null;
+    return { ats: "workday", slug: `${wd[1]}.${wd[2]}/${siteName}`, jobId: rest[0] === "job" && rest.length > 1 ? rest.join("/") : null };
+  }
+  // {slug}.breezy.hr/p/{id}-{title}, {slug}.recruitee.com/o/{offer-slug}, {slug}.bamboohr.com/careers/{id},
+  // {slug}.zohorecruit.com/jobs/Careers/{id}/{title}, {slug}[.na].teamtailor.com/jobs/{id}-{title}
+  const sub = /^([\w-]+)\.(breezy\.hr|recruitee\.com|bamboohr\.com|zohorecruit\.com|(?:na\.)?teamtailor\.com)$/.exec(host);
   if (sub?.[2] === "breezy.hr") return ok("breezy", sub[1], parts[0] === "p" ? /^[0-9a-f]+/.exec(parts[1] ?? "")?.[0] : null);
   if (sub?.[2] === "recruitee.com") return ok("recruitee", sub[1], parts[0] === "o" ? parts[1] : null);
+  if (sub?.[2] === "bamboohr.com") return ok("bamboohr", sub[1], parts[0] === "careers" ? /^\d+$/.exec(parts[1] ?? "")?.[0] : null);
+  if (sub?.[2] === "zohorecruit.com") return ok("zoho", sub[1], parts[0] === "jobs" ? /^\d+$/.exec(parts[2] ?? "")?.[0] : null);
+  if (sub) return ok("teamtailor", sub[2].startsWith("na.") ? `${sub[1]}.na` : sub[1], parts[0] === "jobs" ? /^\d+/.exec(parts[1] ?? "")?.[0] : null);
   return null;
 }
 
@@ -77,7 +92,7 @@ export async function learnCompaniesFromUrls(urls: string[], names: Map<string, 
   return added;
 }
 
-const SITES: Record<AtsRef["ats"], string> = {
+export const SITES: Record<AtsRef["ats"], string> = {
   greenhouse: "(site:boards.greenhouse.io OR site:job-boards.greenhouse.io)",
   lever: "site:jobs.lever.co",
   ashby: "site:jobs.ashbyhq.com",
@@ -85,6 +100,10 @@ const SITES: Record<AtsRef["ats"], string> = {
   smartrecruiters: "site:jobs.smartrecruiters.com",
   breezy: "site:breezy.hr",
   recruitee: "site:recruitee.com",
+  workday: "site:myworkdayjobs.com",
+  bamboohr: "site:bamboohr.com",
+  teamtailor: "site:teamtailor.com",
+  zoho: "site:zohorecruit.com",
 };
 
 async function fetchPosting(r: AtsRef): Promise<RawJob | null> {
@@ -119,6 +138,16 @@ async function fetchPosting(r: AtsRef): Promise<RawJob | null> {
     case "recruitee": {
       const o = (await recruiteeBoard(r.slug)).find((x) => x.slug === id);
       return o ? mapRecruitee(o, board) : null;
+    }
+    case "workday":
+      return workdayJob(board, `/${id}`);
+    case "bamboohr":
+      return bambooJob(board, id);
+    case "teamtailor":
+      return parseTeamtailor(await teamtailorBoard(r.slug), board).find((j) => j.externalId === `${r.slug}:${id}`) ?? null;
+    case "zoho": {
+      const z = (await zohoBoard(r.slug)).find((x) => x.id === id);
+      return z ? mapZoho(z, board) : null;
     }
   }
 }

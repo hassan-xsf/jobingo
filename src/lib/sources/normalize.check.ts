@@ -12,6 +12,9 @@ assert.notEqual(fingerprint("Acme", "Engineer", "Berlin"), fingerprint("Acme", "
 assert.equal(guessJobType("Software Engineering Intern"), "internship");
 assert.equal(guessJobType("Data Analyst", "This is a full-time role"), "fulltime");
 assert.equal(guessJobType("Engineer"), "unknown");
+assert.equal(guessJobType("Engineer", `${"x ".repeat(400)}Benefits: health insurance, 401(k)`), "fulltime", "benefits past the first 600 chars");
+assert.equal(guessJobType("Engineer", "This is a 6-month contract with a possible extension"), "contract");
+assert.equal(guessJobType("Engineer", "Must be a permanent resident"), "unknown");
 
 const n = normalizeRawJob({
   source: "lever",

@@ -1,0 +1,49 @@
+{
+ "data": [
+  {
+   "Remote_Job": "Yes",
+   "Posting_Title": "Senior Data Engineer - Azure",
+   "Is_Locked": false,
+   "City": "",
+   "Industry": "IT Services",
+   "Job_Type": "Full time",
+   "Job_Opening_Name": "Senior Data Engineer - Azure",
+   "State": "",
+   "Country": "",
+   "$url": "https://jobs.tkxel.com/jobs/Careers/524295000041052813/Senior-Data-Engineer-Azure?source=CareerSite",
+   "Zip_Code": "",
+   "id": "524295000041052813",
+   "Publish": true,
+   "Keep_on_Career_Site": false
+  },
+  {
+   "Industry": "IT Services",
+   "Job_Type": "Full time",
+   "Job_Opening_Name": "Senior Computer Vision Engineer",
+   "Posting_Title": "Senior Computer Vision Engineer",
+   "Country": "Pakistan",
+   "$url": "https://jobs.tkxel.com/jobs/Careers/524295000044752016/Senior-Computer-Vision-Engineer?source=CareerSite",
+   "Is_Locked": false,
+   "id": "524295000044752016",
+   "City": "Lahore",
+   "Publish": true,
+   "Keep_on_Career_Site": false
+  },
+  {
+   "Remote_Job": "Yes",
+   "Posting_Title": "Power BI Developer Microsoft Dynamics 365/Contractor",
+   "Is_Locked": false,
+   "City": "",
+   "Industry": "IT Services",
+   "Job_Type": "Contract",
+   "Job_Opening_Name": "Power BI Developer Microsoft Dynamics 365/Contractor",
+   "State": "",
+   "Country": "",
+   "$url": "https://jobs.tkxel.com/jobs/Careers/524295000039837066/Power-BI-Developer-Microsoft-Dynamics-365-Contractor?source=CareerSite",
+   "Zip_Code": "",
+   "id": "524295000039837066",
+   "Publish": true,
+   "Keep_on_Career_Site": false
+  }
+ ]
+}

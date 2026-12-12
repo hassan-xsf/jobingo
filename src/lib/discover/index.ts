@@ -217,7 +217,8 @@ export async function scoreNewJobs(userId: number, search: typeof schema.searche
 
   const scored = jobs.map((j) => ({
     job: j,
-    ...ruleScore(j, { profileSkills: profile?.skills ?? [], cvKeywords, search, titleTerms, userYears: parseFloat(profile?.facts.yearsExperience ?? "") }),
+    // Undated boards (govt portals, Wellfound…): when Jobingo first saw the job is the best age it has.
+    ...ruleScore({ ...j, postedAt: j.postedAt ?? j.firstSeenAt }, { profileSkills: profile?.skills ?? [], cvKeywords, search, titleTerms, userYears: parseFloat(profile?.facts.yearsExperience ?? "") }),
   }));
   for (const s of scored) {
     await db

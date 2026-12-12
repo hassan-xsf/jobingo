@@ -225,7 +225,7 @@ export async function applyQueue(userId: number, n: number) {
 // The extension fetches LinkedIn, Indeed and the ATS boards from the user's own machine and IP, then posts
 // the raw jobs here. The server only stores and scores them.
 
-const BOARD_ATS = ["greenhouse", "lever", "ashby", "smartrecruiters", "workable", "breezy", "recruitee"];
+const BOARD_ATS = ["greenhouse", "lever", "ashby", "smartrecruiters", "workable", "breezy", "recruitee", "workday", "bamboohr", "teamtailor", "zoho"];
 
 /** Searches due for this user (or all active ones), plus the company boards to fetch. */
 export async function discoverTasks(userId: number, all: boolean) {

@@ -14,9 +14,21 @@ const cases: [string, ReturnType<typeof parseAtsUrl>][] = [
   ["https://zameen.breezy.hr/", { ats: "breezy", slug: "zameen", jobId: null }],
   ["https://wizdaa.recruitee.com/o/senior-full-stack-engineer-pk-backend-focused/c/new", { ats: "recruitee", slug: "wizdaa", jobId: "senior-full-stack-engineer-pk-backend-focused" }],
   ["https://www.recruitee.com/", null],
+  ["https://gsk.wd5.myworkdayjobs.com/en-US/GSKCareers/job/Karachi/Medical-Rep_R-123", { ats: "workday", slug: "gsk.wd5/GSKCareers", jobId: "job/Karachi/Medical-Rep_R-123" }],
+  ["https://unilever.wd3.myworkdayjobs.com/Unilever_Experienced_Professionals", { ats: "workday", slug: "unilever.wd3/Unilever_Experienced_Professionals", jobId: null }],
+  ["https://gosaas.bamboohr.com/careers/82", { ats: "bamboohr", slug: "gosaas", jobId: "82" }],
+  ["https://softwarefinder.na.teamtailor.com/jobs/718306-associate-director", { ats: "teamtailor", slug: "softwarefinder.na", jobId: "718306" }],
+  ["https://tkxel.zohorecruit.com/jobs/Careers/524295000044752016/Senior-Computer-Vision-Engineer", { ats: "zoho", slug: "tkxel", jobId: "524295000044752016" }],
+  ["https://www.bamboohr.com/careers/", null],
   ["https://apply.workable.com/j/81B46579FE", null],
   ["https://www.linkedin.com/jobs/view/123", null],
   ["not a url", null],
 ];
 for (const [url, want] of cases) assert.deepEqual(parseAtsUrl(url), want, url);
+
+// Bulk board discovery: one query per ATS host and place, Pakistan first.
+const { boardQueries } = await import("@/lib/pipeline/ats-discover");
+const qs = boardQueries();
+assert.equal(new Set(qs).size, qs.length);
+assert.ok(qs.includes("site:myworkdayjobs.com Lahore") && qs.includes("site:jobs.lever.co remote"));
 console.log("ats-discovery.check ok");

@@ -12,8 +12,6 @@ import {
   parsePinpoint,
   parseSfRss,
   parseSfXml,
-  parseWorkday,
-  parseZoho,
   pkCompaniesSource,
   pkLocation,
   type Company,
@@ -70,24 +68,6 @@ assert.deepEqual(brief(nes)[0], ["Team Leader Utilities (Kabirwala Factory)", "K
 assert.equal(nes[0].externalId, "nestle.pk:1394856133");
 assert.deepEqual(kept(nes), ["Team Leader Utilities (Kabirwala Factory)"]);
 
-// Workday CXS (S&P Global): the "Pakistan" search also returns a Manila job, which the filter drops.
-const now = Date.parse("2026-12-10T12:00:00Z");
-const spg = parseWorkday(
-  co("S&P Global"),
-  [
-    { title: "Associate, Client Support", externalPath: "/job/Islamabad-PK/Associate--Client-Support_333050-1", locationsText: "Islamabad, PK", postedOn: "Posted Yesterday" },
-    { title: "Associate, Client Support (Panjiva)", externalPath: "/job/Metro-Manila-PH/Associate_333051", locationsText: "Metro Manila, PH", postedOn: "Posted 3 Days Ago" },
-    { title: "Senior Software Developer", externalPath: "/job/Islamabad-PK/Senior-Software-Developer_333052", locationsText: "Islamabad, PK", postedOn: "Posted 30+ Days Ago" },
-  ],
-  now,
-);
-assert.deepEqual(brief(spg)[0], ["Associate, Client Support", "Islamabad, Pakistan", "https://spgi.wd5.myworkdayjobs.com/en-US/SPGI_Careers/job/Islamabad-PK/Associate--Client-Support_333050-1"]);
-assert.deepEqual(
-  spg.map((j) => j.postedAt?.toISOString() ?? null),
-  ["2026-12-09T12:00:00.000Z", "2026-12-07T12:00:00.000Z", null],
-);
-assert.deepEqual(kept(spg), ["Associate, Client Support", "Senior Software Developer"]);
-
 // JazzHR XML (10Pearls): date from the job id, London job dropped.
 const tp = parseJazz(
   co("10Pearls"),
@@ -116,17 +96,6 @@ const em = parsePinpoint(co("Emumba"), [
 assert.deepEqual(brief(em)[0], ["Staff Backend Engineer", "Islamabad, Pakistan", "https://emumba.pinpointhq.com/en/postings/8b5dd512"]);
 assert.equal(em[1].remote, true);
 assert.deepEqual(kept(em), ["Staff Backend Engineer"]);
-
-// Zoho Recruit (Tkxel): remote job with no city → "Remote".
-const tk = parseZoho(co("Tkxel"), [
-  { id: "524295000041052813", Posting_Title: "Senior Data Engineer - Azure", $url: "https://jobs.tkxel.com/jobs/Careers/524295000041052813/Senior-Data-Engineer-Azure?source=CareerSite", City: null, Country: null, Remote_Job: "Yes" },
-  { id: "524295000044365005", Posting_Title: "Data Architect", $url: "https://jobs.tkxel.com/jobs/Careers/524295000044365005/Data-Architect?source=CareerSite", City: "Lahore", Country: "Pakistan" },
-]);
-assert.deepEqual(brief(tk), [
-  ["Senior Data Engineer - Azure", "Remote", "https://jobs.tkxel.com/jobs/Careers/524295000041052813/Senior-Data-Engineer-Azure"],
-  ["Data Architect", "Lahore, Pakistan", "https://jobs.tkxel.com/jobs/Careers/524295000044365005/Data-Architect"],
-]);
-assert.deepEqual(kept(tk), ["Senior Data Engineer - Azure", "Data Architect"]);
 
 // Afiniti's own page: job rows carry the country in data-location.
 const af = parseAfiniti(
