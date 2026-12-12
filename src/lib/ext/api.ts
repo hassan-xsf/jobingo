@@ -2,7 +2,7 @@ import * as cheerio from "cheerio";
 import { and, desc, eq, isNull, like, lt, or, sql, type AnyColumn } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { askJson } from "@/lib/ai";
+import { askJson, askText } from "@/lib/ai";
 import { lookupAnswers, saveAnswer } from "@/lib/answers";
 import { classifyField, neverAi, pickOption, type Bundle } from "@/lib/apply/match";
 import { getSetting } from "@/lib/settings";
@@ -113,6 +113,35 @@ export async function answerQuestions(userId: number, input: z.infer<typeof answ
     await saveAnswer(userId, q.question, value, "ai");
   }
   return out;
+}
+
+export const coverInput = z.object({
+  job: z.object({ title: z.string().max(300).default(""), company: z.string().max(200).default(""), description: z.string().max(20_000).default("") }),
+});
+
+/**
+ * One cover letter per job: a single smart-tier call through the AI layer (budget, usage log), cached in ai_cache by
+ * its prompt, so the same job and profile never pay twice. Only the candidate's real experience; null when AI is off.
+ */
+export async function coverLetter(userId: number, job: z.infer<typeof coverInput>["job"]): Promise<string | null> {
+  if (!(await getSetting(userId, "ai")).useAiForUnknownFields) return null;
+  const { profile } = await getBundle(userId);
+  const [cv] = await db.select({ text: schema.cvs.text }).from(schema.cvs).where(eq(schema.cvs.userId, userId)).orderBy(desc(schema.cvs.isDefault)).limit(1);
+  return askText({
+    userId,
+    task: "write_cover_note",
+    tier: "smart",
+    maxTokens: 700,
+    system:
+      "Write a cover letter for the candidate below, tailored to the job: 150-250 words, three short paragraphs, plain text, " +
+      "no placeholders or brackets, signed with the candidate's name. Use only experience, skills and facts that appear in the " +
+      "candidate's CV and profile. Never invent employers, titles, degrees, dates, numbers or skills; if something the job wants " +
+      "isn't there, don't claim it.\n\n" +
+      `Candidate: ${profile.fullName}, ${profile.headline}. Location: ${profile.location}. Skills: ${(profile.skills ?? []).slice(0, 40).join(", ")}.\n` +
+      `Summary: ${(profile.summary ?? "").slice(0, 600)}\nCV: ${(cv?.text ?? "").slice(0, 4000)}`,
+    user: `Job: ${job.title} at ${job.company}\n${job.description.slice(0, 3000)}`,
+    mock: () => `Dear ${job.company || "hiring"} team,\n\nI'm applying for the ${job.title || "open"} role.\n\nBest regards,\n${profile.fullName}`,
+  });
 }
 
 export const answersInput = z.object({

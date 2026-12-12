@@ -46,6 +46,8 @@ const ATS_HOSTS = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.c
 /** Self-ID questions: never sent to AI; without a saved fact we choose "decline" (or leave it to the user). */
 const DEMOGRAPHIC = new Set<FieldKey>(DEMOGRAPHIC_KEYS);
 const PROFILE_KEYS = new Set<FieldKey>(["firstName", "lastName", "fullName", "email", "phone", "location", "city", "country", "linkedin", "github", "portfolio", "website", "resume"]);
+/** Never learned into the answer bank: profile fields, and cover letters (each one is written for its own job). */
+const NOT_LEARNED = new Set<FieldKey>([...PROFILE_KEYS, "coverLetter"]);
 
 // ── messaging ──────────────────────────────────────────────────────────────
 
@@ -396,15 +398,21 @@ async function fillFrame(): Promise<FillResult> {
     };
     for (const f of fields) {
       if (f.kind === "checkbox") continue; // consent / acknowledgement boxes are the user's call (marked below if required)
+      // One tailored cover letter per job (cached on the server), for the text box or as a file. Auto apply never writes one.
+      const letter = f.key === "coverLetter" && settings.useAi && !auto ? await coverLetterFor(job) : null;
       if (f.kind === "file") {
         if (f.key === "resume" && settings.attachCv && (await attachCv(f.els[0] as HTMLInputElement, job))) done(f);
+        if (letter) {
+          attachFile(f.els[0] as HTMLInputElement, new File([letter], `Cover letter - ${job.company || "application"}.txt`, { type: "text/plain" }));
+          done(f);
+        }
         continue;
       }
-      const v = f.key ? valueFor(f.key, b, { label: f.label, jobLocation: job.location }) : null;
+      const v = (f.key ? valueFor(f.key, b, { label: f.label, jobLocation: job.location }) : null) ?? letter;
       if (v && (await apply(f, v))) done(f);
       else if (f.key && DEMOGRAPHIC.has(f.key)) {
         if (await apply(f, "Decline to answer")) done(f);
-      } else if (f.label && !(f.key && NEVER_AI_KEYS.includes(f.key))) unknown.push(f);
+      } else if (f.label && !(f.key && NEVER_AI_KEYS.includes(f.key)) && f.key !== "coverLetter") unknown.push(f);
     }
     // Comboboxes hide their options until opened; read them so the AI must pick a real one.
     for (const f of unknown) if (f.kind === "combobox" && !f.options.length) f.options = await readComboOptions(f.els[0] as HTMLInputElement);
@@ -435,6 +443,17 @@ async function fillFrame(): Promise<FillResult> {
 
 let attachedCvId: number | null = null;
 
+let letterP: Promise<string | null> | null = null;
+const coverLetterFor = (job: { title: string; company: string; description: string }) =>
+  (letterP ??= api<{ text: string | null }>("cover-letter", "POST", { job }).then((r) => (r?.ok ? r.data.text : null)));
+
+function attachFile(input: HTMLInputElement, file: File) {
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  input.files = dt.files;
+  for (const t of ["input", "change"]) input.dispatchEvent(new Event(t, { bubbles: true }));
+}
+
 async function attachCv(input: HTMLInputElement, job: { title: string; description: string }): Promise<boolean> {
   const pick = await api<{ pick: { cvId: number } | null }>("pick-cv", "POST", { title: job.title, description: job.description });
   const cvId = pick?.ok ? pick.data.pick?.cvId : bundle?.cvs[0]?.id;
@@ -442,10 +461,7 @@ async function attachCv(input: HTMLInputElement, job: { title: string; descripti
   const file = (await send({ type: "cv", id: cvId })) as unknown as { ok: boolean; base64: string; mime: string; filename: string };
   if (!file?.ok) return false;
   const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
-  const dt = new DataTransfer();
-  dt.items.add(new File([bytes], file.filename, { type: file.mime }));
-  input.files = dt.files;
-  for (const t of ["input", "change"]) input.dispatchEvent(new Event(t, { bubbles: true }));
+  attachFile(input, new File([bytes], file.filename, { type: file.mime }));
   attachedCvId = cvId;
   return true;
 }
@@ -471,7 +487,7 @@ function snapshot(status: "submitted" | "filled" = "submitted", dryRun = false) 
   const typed = (f: Field) => autoFilled.get(f.els[0]) !== currentValue(f);
   // Only what the user typed or changed is theirs; what Jobingo filled already lives in the profile / answer bank.
   const pairs = fields
-    .filter((f) => f.label && f.kind !== "file" && f.kind !== "checkbox" && !(f.key && PROFILE_KEYS.has(f.key)) && typed(f))
+    .filter((f) => f.label && f.kind !== "file" && f.kind !== "checkbox" && !(f.key && NOT_LEARNED.has(f.key)) && typed(f))
     .map((f) => ({ question: f.label, answer: currentValue(f) }))
     .filter((p) => p.answer);
   const job = jobContext();

@@ -30,6 +30,7 @@ const routes = {
   "GET /api/ext/applied": (u: number, _b: unknown, q: URLSearchParams) => import("@/lib/ext/api").then((m) => m.appliedBefore(u, q.get("url") ?? "", Number(q.get("jobId")) || null)),
   "POST /api/ext/pick-cv": (u: number, b: { title: string; description: string }) => import("@/lib/cv/pick").then((m) => m.pickCv(u, b)).then((pick) => ({ pick })),
   "POST /api/ext/answer": (u: number, b: unknown) => import("@/lib/ext/api").then(async (m) => ({ answers: await m.answerQuestions(u, m.answerInput.parse(b)) })),
+  "POST /api/ext/cover-letter": (u: number, b: unknown) => import("@/lib/ext/api").then(async (m) => ({ text: await m.coverLetter(u, m.coverInput.parse(b).job) })),
   "POST /api/ext/answers": (u: number, b: unknown) => import("@/lib/ext/api").then(async (m) => ({ saved: await m.saveUserAnswers(u, m.answersInput.parse(b).pairs) })),
   "POST /api/ext/applications": (u: number, b: unknown) => import("@/lib/ext/api").then((m) => m.recordApplication(u, m.applicationInput.parse(b))),
   "POST /api/ext/queue-result": (u: number, b: unknown) => import("@/lib/ext/api").then((m) => m.recordQueueResult(u, m.queueResultInput.parse(b))),
@@ -318,6 +319,8 @@ try {
     assert.equal(await h.inputValue("#ref"), "", "referral name left alone");
     assert.equal(await h.inputValue("#tw"), "", "no Twitter link: left empty, never guessed");
     assert.equal(await h.inputValue("#comm"), "mock answer", "communication question is not a phone field");
+    assert.match(await h.inputValue("#cover"), /^Dear QA Fixture Co team/, "tailored cover letter in the text box");
+    assert.match(await h.locator("#clfile").evaluate((e: HTMLInputElement) => e.files?.[0]?.name ?? ""), /^Cover letter - QA Fixture Co\.txt$/, "and as a file");
     assert.equal(await h.locator("#consent").isChecked(), false, "consent never ticked for you");
     assert.equal(await h.locator("#consent").evaluate((e) => (e.closest("label") as HTMLElement).dataset.jobingo), "missing", "required consent marked amber");
     console.log(`hard fixture (US profile): ${await h.locator("#jobingo-widget-host #m").textContent()}`);

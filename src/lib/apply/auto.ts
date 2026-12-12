@@ -8,7 +8,7 @@ import { lookupAnswers } from "@/lib/answers";
 import { classifyField, DEMOGRAPHIC_KEYS, neverAi, pickOption, strongMatch, valueFor, type Bundle, type FieldKey } from "@/lib/apply/match";
 import { pickCv } from "@/lib/cv/pick";
 import { env } from "@/lib/env";
-import { answerQuestions, getBundle, getCvFile, lastSubmitted, notAttempted } from "@/lib/ext/api";
+import { answerQuestions, coverLetter, getBundle, getCvFile, lastSubmitted, notAttempted } from "@/lib/ext/api";
 import { eachLimit, type JobDef } from "@/lib/pipeline/run-job";
 import { getSetting } from "@/lib/settings";
 import { linkUserJobs } from "@/lib/sources/store";
@@ -288,12 +288,16 @@ export async function collect(page: Page): Promise<CollectedField[]> {
 }
 
 /** Fill one field. Returns the value that landed, or null. */
-export async function fillOne(page: Page, p: Planned, cvPath: string | null, cvName: string): Promise<string | null> {
+export async function fillOne(page: Page, p: Planned, cvPath: string | null, cvName: string, coverPath: string | null = null): Promise<string | null> {
   const { field: f, value } = p;
   const el = jb(page, f.idx);
   try {
     switch (f.kind) {
       case "file":
+        if (p.key === "coverLetter" && coverPath && value) {
+          await el.setInputFiles(coverPath, { timeout: 5_000 });
+          return value;
+        }
         if (p.key !== "resume" || !cvPath) return null;
         await el.setInputFiles(cvPath, { timeout: 5_000 });
         await page.waitForTimeout(1_500);
@@ -425,12 +429,12 @@ export async function autoApply(userId: number, jobId: number, opts: { dryRun?: 
   const cv = picked ? await getCvFile(userId, picked.cvId) : null;
 
   const browser = opts.browser ?? (await launchBrowser());
-  const tmp = cv ? join(tmpdir(), `jobingo-${userId}-${Date.now()}`) : null;
+  const tmp = join(tmpdir(), `jobingo-${userId}-${Date.now()}`);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
   try {
     let cvPath: string | null = null;
-    if (cv && tmp) {
-      await mkdir(tmp, { recursive: true });
+    await mkdir(tmp, { recursive: true });
+    if (cv) {
       cvPath = join(tmp, cv.filename.replace(/[\\/:*?"<>|]+/g, "_") || "resume.pdf");
       await writeFile(cvPath, cv.content);
     }
@@ -451,7 +455,8 @@ export async function autoApply(userId: number, jobId: number, opts: { dryRun?: 
     const usable = fields.filter((f) => !(f.kind === "file" && /autofill/i.test(f.label)));
 
     const plan = planFromProfile(usable, bundle, job.location ?? "");
-    const unknown = plan.filter((p) => !p.value && p.field.kind !== "file" && p.field.label);
+    // Cover letters are written per job below, never reused from another job's saved answer.
+    const unknown = plan.filter((p) => !p.value && p.field.kind !== "file" && p.field.label && p.key !== "coverLetter");
     // Answer bank for every unknown; AI only for required ones still empty (one batch).
     const bank = await lookupAnswers(userId, unknown.map((p) => p.field.label));
     for (const p of unknown) {
@@ -460,6 +465,15 @@ export async function autoApply(userId: number, jobId: number, opts: { dryRun?: 
       if (v) Object.assign(p, { value: v, source: "bank" });
     }
     // Self-ID, work authorization and links are never guessed: left empty, they make the attempt "needs you".
+    // A cover letter field (text or upload) gets one tailored letter for this job, not an answer per field.
+    const letterFields = plan.filter((p) => p.key === "coverLetter" && !p.value);
+    const letter = letterFields.length ? await coverLetter(userId, { title: job.title, company: job.company, description: job.description }) : null;
+    let coverPath: string | null = null;
+    if (letter) {
+      coverPath = join(tmp, `Cover letter - ${job.company.replace(/[\\/:*?"<>|]+/g, "_").slice(0, 60)}.txt`);
+      await writeFile(coverPath, letter);
+      for (const p of letterFields) Object.assign(p, { value: letter, source: "ai" });
+    }
     const forAi = unknown.filter((p) => !p.value && askAi(p));
     if (forAi.length) {
       const got = await answerQuestions(userId, {
@@ -473,7 +487,7 @@ export async function autoApply(userId: number, jobId: number, opts: { dryRun?: 
     const missing: string[] = [];
     // Files last: an upload can re-render the form and drop the data-jb tags on everything after it.
     for (const p of [...plan.filter((x) => x.field.kind !== "file"), ...plan.filter((x) => x.field.kind === "file")]) {
-      const landed = await fillOne(page, p, cvPath, cv?.filename ?? "");
+      const landed = await fillOne(page, p, cvPath, cv?.filename ?? "", coverPath);
       if (landed) filled.push({ label: p.field.label || p.field.name || p.key || "field", value: landed.slice(0, 5000), source: p.source });
       else if (p.field.required) missing.push(`${p.field.label || p.field.name || "unlabeled field"}${p.value ? ` (couldn't set "${p.value.slice(0, 40)}")` : ""}`);
     }
@@ -504,7 +518,7 @@ export async function autoApply(userId: number, jobId: number, opts: { dryRun?: 
   } finally {
     await ctx.close().catch(() => {});
     if (!opts.browser) await browser.close().catch(() => {});
-    if (tmp) await rm(tmp, { recursive: true, force: true }).catch(() => {});
+    await rm(tmp, { recursive: true, force: true }).catch(() => {});
   }
 }
 

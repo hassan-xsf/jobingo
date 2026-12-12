@@ -50,6 +50,14 @@ try {
   });
   assert.deepEqual(never, {}, "AI never answers these");
 
+  // cover letter: one per job through the AI layer (mock here); off with AI for unknown fields
+  const letter = await api.coverLetter(userId, { title: "Backend Engineer", company: "Acme", description: "Node" });
+  assert.match(letter ?? "", /Acme/);
+  const { setSetting } = await import("@/lib/settings");
+  await setSetting(userId, "ai", { useAiForUnknownFields: false });
+  assert.equal(await api.coverLetter(userId, { title: "Backend Engineer", company: "Acme", description: "Node" }), null, "AI off: no letter");
+  await setSetting(userId, "ai", { useAiForUnknownFields: true });
+
   // user answers override ai ones
   await api.saveUserAnswers(userId, [{ question: "Do you have a driver's license?", answer: "No" }]);
   const again = await api.answerQuestions(userId, { questions: [{ question: "Do you have a driver's license?", type: "select", options: ["Yes", "No"] }] });
