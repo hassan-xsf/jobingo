@@ -10,5 +10,5 @@ export async function register(form: FormData) {
   const r = await createUser(String(form.get("username") ?? ""), password);
   if ("error" in r) redirect(`/register?error=${encodeURIComponent(r.error)}`);
   await setSessionCookie(r.id);
-  redirect("/");
+  redirect("/welcome");
 }

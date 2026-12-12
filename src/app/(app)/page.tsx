@@ -51,11 +51,11 @@ export default async function OverviewPage() {
   const e = emailStats[0] ?? { sentToday: 0, sent: 0, replied: 0 };
 
   const steps = [
-    { done: keys.n > 0, label: "Add an AI key (optional, unlocks AI drafts and reranking)", href: "/keys" },
-    { done: cvs.n > 0, label: "Upload at least one CV", href: "/profile" },
-    { done: searches.n > 0, label: "Create a job search", href: "/searches" },
+    { done: cvs.n > 0, label: "Upload your CV", href: cvs.n || searches.n ? "/profile" : "/welcome" },
+    { done: searches.n > 0, label: "Create a job search", href: cvs.n && !searches.n ? "/welcome" : "/searches" },
+    { done: tokensExt.n > 0, label: "Install the Jobingo extension: far more job boards, and it fills application forms for you", href: "/extension" },
     ...(env.COLD_EMAIL ? [{ done: !!email.passwordEnc, label: "Connect your mailbox for cold email", href: "/outreach" }] : []),
-    { done: tokensExt.n > 0, label: "Install the Chrome extension for one-click autofill (see README, Chrome extension)", href: "" },
+    { done: keys.n > 0, label: "Add an AI key (optional: AI scoring of your best matches and written answers)", href: "/keys" },
   ];
 
   return (
