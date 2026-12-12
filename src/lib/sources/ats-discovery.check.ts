@@ -25,4 +25,10 @@ const cases: [string, ReturnType<typeof parseAtsUrl>][] = [
   ["not a url", null],
 ];
 for (const [url, want] of cases) assert.deepEqual(parseAtsUrl(url), want, url);
+
+// Bulk board discovery: one query per ATS host and place, Pakistan first.
+const { boardQueries } = await import("@/lib/pipeline/ats-discover");
+const qs = boardQueries();
+assert.equal(new Set(qs).size, qs.length);
+assert.ok(qs.includes("site:myworkdayjobs.com Lahore") && qs.includes("site:jobs.lever.co remote"));
 console.log("ats-discovery.check ok");

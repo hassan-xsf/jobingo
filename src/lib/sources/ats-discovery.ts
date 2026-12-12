@@ -92,7 +92,7 @@ export async function learnCompaniesFromUrls(urls: string[], names: Map<string, 
   return added;
 }
 
-const SITES: Record<AtsRef["ats"], string> = {
+export const SITES: Record<AtsRef["ats"], string> = {
   greenhouse: "(site:boards.greenhouse.io OR site:job-boards.greenhouse.io)",
   lever: "site:jobs.lever.co",
   ashby: "site:jobs.ashbyhq.com",
