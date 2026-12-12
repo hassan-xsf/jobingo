@@ -1,6 +1,10 @@
 "use client";
 
+import { useState, type ReactNode } from "react";
+import { SlidersHorizontal } from "lucide-react";
+import { cn } from "@/components/cn";
 import { ActionForm } from "@/components/ui/action-form";
+import { Button } from "@/components/ui/button";
 import { Checkbox, Select } from "@/components/ui/input";
 import { setJobStatus } from "@/app/actions/jobs";
 import { STATUSES, statusLabel } from "@/lib/statuses";
@@ -18,6 +22,19 @@ export function StatusSelect({ jobId, status }: { jobId: number; status: string 
         ))}
       </Select>
     </ActionForm>
+  );
+}
+
+/** Small screens: the filter form folds behind a "Filters" button. Wider screens always show it. */
+export function FiltersToggle({ children, active }: { children: ReactNode; active: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <Button size="sm" className="sm:hidden" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <SlidersHorizontal /> Filters{active ? " (on)" : ""}
+      </Button>
+      <div className={cn(open ? "mt-2 block" : "hidden", "sm:mt-0 sm:block")}>{children}</div>
+    </div>
   );
 }
 

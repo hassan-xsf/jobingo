@@ -93,6 +93,8 @@ export interface TabItem {
   href: string;
   count?: number;
   tone?: Tone;
+  /** Extra classes, e.g. "hidden sm:flex" to keep a tab off small screens. */
+  className?: string;
 }
 
 /** Link-based tabs (filters live in the URL). */
@@ -109,6 +111,7 @@ export function LinkTabs({ items, active, className }: { items: TabItem[]; activ
             className={cn(
               "flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
               isActive ? "bg-surface-3 text-fg" : "text-muted hover:bg-surface-2 hover:text-fg",
+              !isActive && item.className,
             )}
           >
             {item.tone ? <span className={cn("size-1.5 rounded-full", TONE_CLASSES[item.tone].dot)} aria-hidden /> : null}

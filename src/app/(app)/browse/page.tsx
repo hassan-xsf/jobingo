@@ -10,6 +10,7 @@ import { Input, Select } from "@/components/ui/input";
 import { EmptyState, PageHeader, TableWrap } from "@/components/ui/misc";
 import { Pagination } from "@/components/ui/pagination";
 import { RelativeTime } from "@/components/ui/relative-time";
+import { collapseDupes, moreNote } from "@/lib/collapse";
 
 export const metadata = { title: "Browse jobs" };
 
@@ -41,7 +42,7 @@ export default async function BrowsePage({ searchParams }: { searchParams: Promi
     days ? sql`${seen} >= now() - make_interval(days => ${days})` : undefined,
   ];
   const cond = and(...where);
-  const [rows, [{ total }], [{ today }]] = await Promise.all([
+  const [found, [{ total }], [{ today }]] = await Promise.all([
     db
       .select({ id: j.id, title: j.title, company: j.company, location: j.location, remote: j.remote, source: j.source, jobType: j.jobType, salary: j.salary, postedAt: j.postedAt, firstSeenAt: j.firstSeenAt })
       .from(j)
@@ -52,6 +53,7 @@ export default async function BrowsePage({ searchParams }: { searchParams: Promi
     db.select({ total: count() }).from(j).where(cond),
     db.select({ today: count() }).from(j).where(and(cond, gte(j.firstSeenAt, sql`now() - interval '24 hours'`))),
   ]);
+  const rows = collapseDupes(found);
   const name = new Map(SOURCES.map((s) => [s.id, s.name]));
   const keep = { q: sp.q, city: sp.city, source: sp.source, days: sp.days, scope: sp.scope };
 
@@ -122,6 +124,11 @@ export default async function BrowsePage({ searchParams }: { searchParams: Promi
                       <td className="px-2 py-2 text-xs text-muted">
                         {r.location || "—"}
                         {r.remote && !/remote/i.test(r.location) ? " · remote" : ""}
+                        {r.more.length ? (
+                          <div className="text-subtle" title={r.more.filter(Boolean).join(", ") || "Also posted on another board"}>
+                            {moreNote(r.more)}
+                          </div>
+                        ) : null}
                       </td>
                       <td className="px-2 py-2 text-xs text-muted">{name.get(r.source) ?? r.source}</td>
                       <td className="whitespace-nowrap px-4 py-2 text-xs text-muted">
