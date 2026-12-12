@@ -100,10 +100,10 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ### 3. First run
 
 1. Open **http://localhost:3100/register** and create an account. From the command line, `npx tsx scripts/create-user.ts <username> <password>` does the same.
-2. **AI keys:** add a key and click *Test*. Ollama works with no key.
-3. **Profile & CVs:** upload one or more CVs and fill in your profile.
-4. **Searches:** add a search, then click *Run now*.
-5. **Jobs:** review the scored results and apply with the extension, or email a contact.
+2. **Welcome:** registering opens a two-step guide: upload your CV, then confirm a search prefilled from it (roles, location, experience). You land on your matched jobs.
+3. **Jobs:** review the scored results and apply with the extension, or email a contact.
+4. **AI keys (optional):** add a key and click *Test*. A free Gemini or Groq key is enough; Ollama works with no key.
+5. **Runs:** add your username to `ADMIN_USERS` to see background job runs.
 
 ### Chrome extension
 
@@ -140,6 +140,7 @@ The gear icon in the popup opens the extension's settings, which are saved in th
 | `PLAYWRIGHT_HEADLESS` | `true` | `false` lets you watch the browser work. |
 | `AI_MOCK` | `false` | `true` replaces every AI call with a built-in mock (tests/CI). |
 | `COLD_EMAIL` | `false` | `true` turns on contacts and cold email (pages, actions, worker jobs). |
+| `ADMIN_USERS` | (empty) | Comma-separated usernames that see the **Runs** page (background jobs for every user) and can run jobs from it. Everyone else gets a 404 and no nav link. Empty = nobody. |
 
 Worker-only variables:
 
@@ -167,7 +168,7 @@ npm run job -- all                # every job once, in pipeline order
 npm run job -- discover --user 1 --limit 5
 ```
 
-Each job takes a Postgres advisory lock, so a job never runs twice at once, even with several workers. Every run is recorded under **Runs**.
+Each job takes a Postgres advisory lock, so a job never runs twice at once, even with several workers. Every run is recorded under **Runs** (visible to `ADMIN_USERS`).
 
 ---
 

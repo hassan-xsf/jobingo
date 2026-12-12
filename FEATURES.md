@@ -30,14 +30,14 @@ Keep `DRY_RUN=true` in `.env` while you test. Auto-apply and email sending then 
 | --- | --- |
 | **What** | Username and password accounts. Every user's data is separate: CVs, keys, searches, jobs, emails. Sessions are signed cookies. |
 | **Automated** | `src/lib/auth.check.ts` |
-| **By hand** | Open `/register` and create an account. Sign out, then sign in at `/login`. A wrong password shows an error on the page. A second user never sees the first user's jobs. You can also create a user from the shell with `npm run user:create -- <username> <password>`. |
+| **By hand** | Open `/register` and create an account: you land on `/welcome`, which asks for your CV (label optional, it defaults to the file name), then shows a search prefilled from the CV, then your matched jobs on `/jobs`. Sign out, then sign in at `/login`. A wrong password shows an error on the page. A second user never sees the first user's jobs. You can also create a user from the shell with `npm run user:create -- <username> <password>`. |
 
 ## 2. Profile and CVs
 
 | | |
 | --- | --- |
-| **What** | You can upload several CVs (PDF or DOCX), each with the roles it targets. The first CV can fill in your profile: name, contact details, links, skills and facts such as work authorization. For each job, Jobingo picks the best CV by keyword match, without an AI call. |
-| **Automated** | `src/lib/cv/cv.check.ts` covers parsing, keyword extraction and CV picking. |
+| **What** | You can upload several CVs (PDF or DOCX), each with the roles it targets. The first CV can fill in your profile: name, contact details, location, links, skills, and years of experience (your own "N years of experience", else the work date ranges outside the education section, overlaps counted once). Years preselect the search form's experience level and feed scoring. The CV label is optional and defaults to the file name. For each job, Jobingo picks the best CV by keyword match, without an AI call. |
+| **Automated** | `src/lib/cv/cv.check.ts` covers parsing (including years and location), keyword extraction and CV picking. |
 | **By hand** | On `/profile`, upload a CV and check that the profile fields fill in. Upload a second CV with different target roles. Then open a backend job and a data job: each job's detail page shows the CV Jobingo picked. |
 
 ## 3. Bring-your-own-key AI
@@ -52,8 +52,8 @@ Keep `DRY_RUN=true` in `.env` while you test. Auto-apply and email sending then 
 
 | | |
 | --- | --- |
-| **What** | Saved searches: keywords, location, remote only, job type, maximum age, excluded words, and which sources to use. The sources are Greenhouse, Lever, Ashby, SmartRecruiters, Workable, ATS web discovery, LinkedIn (guest), Indeed (country sites such as `pk.indeed.com` for Pakistani locations), Bayt (Pakistan and Gulf, extension only), Remotive, RemoteOK, Arbeitnow, Himalayas, Jobicy, We Work Remotely, Working Nomads, HN "Who is hiring?" and SimplifyJobs. Rozee.pk and Mustakbil aren't included: Rozee blocks every automated browser with Cloudflare, and Mustakbil has no public listing to read. Jobs are deduplicated across sources. A free rule-based score ranks every job, and only the top few get an AI rerank. |
-| **Automated** | `discover/discover.check.ts` (dedupe and scoring), `discover/live.check.ts` (real sources), `sources/*.check.ts` (parsers, boards, ATS discovery), `scoring/rules.check.ts` |
+| **What** | Saved searches: keywords, location, remote only, job type, maximum age, excluded words, and which sources to use. The sources are Greenhouse, Lever, Ashby, SmartRecruiters, Workable, ATS web discovery, LinkedIn (guest), Indeed (country sites such as `pk.indeed.com` for Pakistani locations), Bayt (Pakistan and Gulf, extension only), Remotive, RemoteOK, Arbeitnow, Himalayas, Jobicy, We Work Remotely, Working Nomads, HN "Who is hiring?" and SimplifyJobs. Rozee.pk and Mustakbil aren't included: Rozee blocks every automated browser with Cloudflare, and Mustakbil has no public listing to read. Jobs are deduplicated across sources, and `/jobs` and `/browse` show one row per company and title with a "+N locations" note. A free rule-based score ranks every job, and only the top few get an AI rerank. Excluded words match the job title only (a junior role whose description mentions "senior engineers" stays); a job they hit scores 0 and sinks to the bottom. Your profile's years count even when the search's experience is "any": a job asking for more than your years + 1 loses 25 points, and senior, lead, staff or principal titles lose 35 for a junior user (under 3 years). New searches default to Pakistan + remote boards + company pages + LinkedIn and Indeed; government, testing-service and newspaper-ad boards (NJP, Punjab and Sindh portals, OTS, NTS, STS, BPSC, Jobz, Mansab…) are a separate group, off unless you pick the Government preset or tick them under **Advanced: choose boards**. Each preset picks its own boards (NGO & UN → UNjobnet, ReliefWeb, UNjobs, Impactpool, LinkedIn). On `/searches` your searches come first; **New search** opens the form in a popup, prefilled from your CV. Board errors in run results read in plain words ("Rozee.pk (blocked the server; the extension can search it)"). |
+| **Automated** | `discover/discover.check.ts` (dedupe and scoring), `discover/live.check.ts` (real sources), `sources/*.check.ts` (parsers, boards, ATS discovery), `scoring/rules.check.ts`, `collapse.check.ts` (duplicate rows), `run-summary.check.ts` (friendly errors) |
 | **By hand** | For Pakistan, create a search `software engineer`, location `Lahore`, sources Indeed and Bayt, and run **Find jobs now** in the extension: expect pk.indeed.com and Bayt jobs. On `/searches`, create a search such as `software engineer`, remote, with the sources Remotive, Greenhouse and Lever. Click **Run now**. Without the extension, the server runs it, and a summary appears ("N new of M found (…)"). The jobs then appear on `/jobs`, sorted by score. Filter them, open one, and set it to saved or dismissed. |
 
 ## 5. Searches run in the user's browser (server offload)
@@ -100,9 +100,9 @@ Keep `DRY_RUN=true` in `.env` while you test. Auto-apply and email sending then 
 
 | | |
 | --- | --- |
-| **What** | A headless browser on the server fills hosted ATS forms that have no captcha and submits them. It's off by default for every user. It respects a daily cap and a minimum score, saves a screenshot of every form, and doesn't submit while `DRY_RUN=true`. Several users share one browser. A hosted instance can turn it off for everyone by leaving `auto-apply` out of `WORKER_JOBS`. |
+| **What** | A headless browser on the server fills hosted ATS forms that have no captcha and submits them. A job's page offers **Auto-apply** only when its form is on Greenhouse, Lever or Ashby; other jobs get **Fill with the extension**, and the action refuses them without writing an application row. It's off by default for every user. It respects a daily cap and a minimum score, saves a screenshot of every form, and doesn't submit while `DRY_RUN=true`. Several users share one browser. A hosted instance can turn it off for everyone by leaving `auto-apply` out of `WORKER_JOBS`. |
 | **Automated** | `apply/auto.check.ts` and `apply/match.check.ts`. If the browser can't launch, the run records one clear failure note instead of crashing. |
-| **By hand** | Keep `DRY_RUN=true`. On `/settings`, turn on auto-apply for your user, then run `npm run job -- auto-apply --user <id>`. Check `screenshots/` and `/runs`. |
+| **By hand** | Keep `DRY_RUN=true`. On `/settings`, turn on auto-apply for your user, then run `npm run job -- auto-apply --user <id>`. Check `screenshots/` and `/runs` (needs `ADMIN_USERS`). |
 
 ## 10. Contacts and cold email (off for now)
 
@@ -118,9 +118,9 @@ Off by default: `COLD_EMAIL=false` hides the pages and buttons, makes every cold
 
 | | |
 | --- | --- |
-| **What** | Each job moves through new → saved → applied → interview → offer. Every application, email and background-job run is logged. The worker schedules discovery, contacts, auto-apply, follow-ups, sending and inbox reading. Each job holds a Postgres lock, so two workers never run the same job twice. Users are processed in parallel (`WORKER_CONCURRENCY`). |
+| **What** | Each job moves through new → saved → applied → interview → offer. Without the extension, **Apply** opens the posting and marks the job applying; back on the Jobingo tab a popup asks "Did you apply?", and **Yes** marks it applied and logs a manual application. On a phone, `/jobs` shows one card per job, the filters fold behind a **Filters** button, and the menu folds behind a Menu button. Every application, email and background-job run is logged; the **Runs** page is only for usernames in `ADMIN_USERS`. The worker schedules discovery, contacts, auto-apply, follow-ups, sending and inbox reading. Each job holds a Postgres lock, so two workers never run the same job twice. Users are processed in parallel (`WORKER_CONCURRENCY`). |
 | **Automated** | `worker/scheduler.check.ts` |
-| **By hand** | `/applications` lists every attempt, and `/runs` shows every job run with its result. `GET /api/health` returns the database status. `npm run job -- prune` deletes old jobs now and reports how many. |
+| **By hand** | Without the extension, click **Apply** on a job, come back to the tab and answer **Yes**: the job moves to Applied and `/applications` shows a manual entry. `/applications` lists every attempt, and `/runs` (with your username in `ADMIN_USERS`) shows every job run with its result. `GET /api/health` returns the database status. `npm run job -- prune` deletes old jobs now and reports how many. |
 
 ## 12. Pruning old jobs
 
