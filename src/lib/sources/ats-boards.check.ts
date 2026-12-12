@@ -105,7 +105,7 @@ assert.ok(bb.every((j: RawJob) => pkOrRemote(j)));
 const bbFull = withBambooDetail(bb[0], json("bamboohr-detail.json"), gosaas);
 assert.equal(bbFull.location, "Lahore, Punjab, Pakistan");
 assert.equal(bbFull.postedAt?.toISOString().slice(0, 10), "2022-08-26");
-assert.ok(bbFull.description.startsWith("GoSaaS is an Oracle partner"));
+assert.ok(bbFull.description!.startsWith("GoSaaS is an Oracle partner"));
 
 // Teamtailor RSS (Software Finder, North America host): Spokane dropped, Lahore kept; remote status.
 const sf = parseTeamtailor(text("teamtailor.rss"), board("softwarefinder.na"));
@@ -113,7 +113,7 @@ assert.deepEqual(sf.map((j) => j.location), ["Spokane, United States", "Lahore, 
 assert.equal(sf[1].externalId, "softwarefinder.na:718306");
 assert.equal(sf[1].url, "https://softwarefinder.na.teamtailor.com/jobs/718306-associate-director-demand-generation");
 assert.equal(sf[1].postedAt?.toISOString(), "2026-10-12T13:10:42.000Z");
-assert.ok(sf[1].description.length > 100 && !sf[1].description.includes("<"));
+assert.ok(sf[1].description!.length > 100 && !sf[1].description!.includes("<"));
 assert.deepEqual(sf.filter(pkOrRemote).map((j) => j.title), ["Associate Director, Demand Generation"]);
 const fully = parseTeamtailor('<rss><item><title>QA</title><link>https://x.teamtailor.com/jobs/1-qa</link><remoteStatus>fully</remoteStatus><tt:locations></tt:locations></item></rss>', board("x"));
 assert.deepEqual([fully[0].location, fully[0].remote], ["Remote", true]);
