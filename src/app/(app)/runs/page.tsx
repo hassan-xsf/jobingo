@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { desc, eq, isNull, or } from "drizzle-orm";
 import { Workflow } from "lucide-react";
 import { db, schema } from "@/db";
-import { requireUserId } from "@/lib/current-user";
+import { requireAdmin } from "@/lib/current-user";
 import { JOBS } from "@/lib/pipeline/registry";
 import { formatDuration, formatNumber } from "@/components/format";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -15,7 +15,7 @@ import { runNow } from "@/app/actions/runs";
 export const metadata: Metadata = { title: "Runs" };
 
 export default async function RunsPage() {
-  const userId = await requireUserId();
+  const userId = await requireAdmin();
   // Your own manual runs plus system (scheduled) runs, which cover every user.
   const runs = await db
     .select()

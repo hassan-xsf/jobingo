@@ -1,6 +1,6 @@
 import { Sidebar } from "@/components/shell/nav";
 import { ExtensionBanner, ExtensionPill, ExtensionProvider } from "@/components/extension";
-import { currentUser } from "@/lib/current-user";
+import { currentUser, isAdmin } from "@/lib/current-user";
 import { env } from "@/lib/env";
 import { SOURCES } from "@/lib/sources";
 import { logout } from "@/app/login/actions";
@@ -17,6 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Sidebar
           dryRun={env.DRY_RUN}
           coldEmail={env.COLD_EMAIL}
+          admin={isAdmin(user.username)}
           footer={
             <div className="space-y-2">
               <ExtensionPill />

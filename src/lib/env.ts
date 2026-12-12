@@ -25,4 +25,6 @@ export const env = {
   /** http(s):// or socks5:// proxy for a second try when a board blocks the server's IP (prod: the VM's WARP). */
   FETCH_PROXY: process.env.FETCH_PROXY || null,
   SERVER_SOURCES: (process.env.SERVER_SOURCES ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+  /** Usernames that see the Runs page (background jobs for every user). Empty = nobody. */
+  ADMIN_USERS: (process.env.ADMIN_USERS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
 };
