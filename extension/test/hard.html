@@ -31,6 +31,8 @@
 <label for="gender">Gender</label><select id="gender"><option value="">Select...</option><option>Male</option><option>Female</option><option>Non-binary</option></select>
 <label for="vet">Veteran status</label><select id="vet"><option value="">Select...</option><option>I am a protected veteran</option><option>I am not a protected veteran</option><option>I don't wish to answer</option></select>
 <label for="dis">Disability status</label><select id="dis"><option value="">Select...</option><option>Yes, I have a disability</option><option>No, I do not have a disability</option><option>I do not want to answer</option></select>
+<div><span id="wq">Are you legally authorized to work in Canada? *</span><div role="radiogroup" aria-labelledby="wq" aria-required="true" id="rg"><button type="button" role="radio" aria-checked="false">Yes</button><button type="button" role="radio" aria-checked="false">No</button></div></div>
+<div><span>Are you comfortable working weekends?</span><div id="pressed"><button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button></div></div>
 <label><input type="checkbox" id="consent" required> I agree to the privacy policy *</label>
 <button type="button" id="next">Next</button>
 </div>
@@ -41,6 +43,10 @@
 </div>
 </form>
 <script>
+for (const b of document.querySelectorAll("[role=radio], [aria-pressed]")) b.onclick = () => {
+  const attr = b.hasAttribute("aria-pressed") ? "aria-pressed" : "aria-checked";
+  for (const s of b.parentElement.children) s.setAttribute(attr, String(s === b));
+};
 document.getElementById("next").onclick = () => { document.getElementById("step1").hidden = true; document.getElementById("step2").hidden = false; };
 if (location.search.includes("single=1")) { document.getElementById("step2").hidden = false; document.getElementById("next").remove(); }
 </script>

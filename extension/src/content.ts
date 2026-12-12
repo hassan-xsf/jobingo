@@ -169,6 +169,19 @@ export function collectFields(root: ParentNode = document): Field[] {
     const raw = single ? group[0].closest("label")?.textContent ?? label : label;
     out.push({ els: group, kind: single ? "checkbox" : "checkboxes", label, options: single ? [] : group.map(optionLabel), required: group.some((r) => r.required) || /\*/.test(raw), key: single ? null : classifyField({ label, options: group.map(optionLabel) }) });
   }
+  // Button-style choices (role=radio, Workable-style Yes/No buttons with aria-pressed) are radio groups too.
+  const choices = new Map<Element, HTMLElement[]>();
+  for (const b of root.querySelectorAll<HTMLElement>("[role=radio]:not(input), button[aria-pressed]")) {
+    const g = b.closest("[role=radiogroup]") ?? b.parentElement;
+    if (g && visible(b) && !b.closest("#jobingo-widget-host, #jobingo-auto")) choices.set(g, [...(choices.get(g) ?? []), b]);
+  }
+  for (const [g, els] of choices) {
+    if (els.length < 2) continue;
+    const label = clean(textById(g.getAttribute("aria-labelledby"))) || clean(g.getAttribute("aria-label")) || containerQuestion(g);
+    const options = els.map((e) => clean(e.textContent) || clean(e.getAttribute("aria-label")));
+    const required = g.getAttribute("aria-required") === "true" || /\*/.test(textById(g.getAttribute("aria-labelledby")));
+    out.push({ els: els as unknown as Control[], kind: "radio", label, options, required, key: classifyField({ label, options }) });
+  }
   return out.filter((f) => f.label || f.key);
 }
 
@@ -185,7 +198,10 @@ function setNative(el: Control, value: string, blur = true) {
 const comboValue = (el: Control) => clean(el.closest("[class*=control]")?.querySelector("[class*=single-value], [class*=singleValue], [class*=multi-value], [class*=multiValue]")?.textContent);
 
 const isEmpty = (f: Field) =>
-  f.kind === "checkbox" || f.kind === "checkboxes" ? !f.els.some((r) => (r as HTMLInputElement).checked) : f.kind === "combobox" ? !comboValue(f.els[0]) && !clean(f.els[0].value) : f.kind === "radio" ? !f.els.some((r) => (r as HTMLInputElement).checked) : f.kind === "file" ? !(f.els[0] as HTMLInputElement).files?.length : f.kind === "select" ? (f.els[0] as HTMLSelectElement).selectedIndex <= 0 || !clean((f.els[0] as HTMLSelectElement).value) : !clean(f.els[0].value);
+  f.kind === "checkbox" || f.kind === "checkboxes" || f.kind === "radio" ? !f.els.some(isOn) : f.kind === "combobox" ? !comboValue(f.els[0]) && !clean(f.els[0].value) : f.kind === "file" ? !(f.els[0] as HTMLInputElement).files?.length : f.kind === "select" ? (f.els[0] as HTMLSelectElement).selectedIndex <= 0 || !clean((f.els[0] as HTMLSelectElement).value) : !clean(f.els[0].value);
+
+/** Chosen: a checked input, or a button-style choice (role=radio, aria-pressed). */
+const isOn = (el: Element) => (el as HTMLInputElement).checked === true || el.getAttribute("aria-checked") === "true" || el.getAttribute("aria-pressed") === "true";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -265,7 +281,7 @@ async function apply(f: Field, value: string): Promise<boolean> {
   if (f.kind === "checkbox") return false;
   if (f.kind === "checkboxes") {
     const picks = value.split(/[,;|\n]/).map((v) => pickOption(v.trim(), f.options, f.key)).filter((p): p is string => !!p);
-    for (const p of new Set(picks)) if (!(f.els[f.options.indexOf(p)] as HTMLInputElement).checked) (f.els[f.options.indexOf(p)] as HTMLInputElement).click();
+    for (const p of new Set(picks)) if (!isOn(f.els[f.options.indexOf(p)])) (f.els[f.options.indexOf(p)] as HTMLInputElement).click();
     return picks.length > 0;
   }
   if (f.kind === "radio") {
@@ -469,8 +485,8 @@ async function attachCv(input: HTMLInputElement, job: { title: string; descripti
 // ── learn from what the user submitted ─────────────────────────────────────
 
 function currentValue(f: Field): string {
-  if (f.kind === "radio" || f.kind === "checkboxes") return f.options.filter((_, i) => (f.els[i] as HTMLInputElement).checked).join(", ");
-  if (f.kind === "checkbox") return (f.els[0] as HTMLInputElement).checked ? "Yes" : "";
+  if (f.kind === "radio" || f.kind === "checkboxes") return f.options.filter((_, i) => isOn(f.els[i])).join(", ");
+  if (f.kind === "checkbox") return isOn(f.els[0]) ? "Yes" : "";
   if (f.kind === "select") {
     const s = f.els[0] as HTMLSelectElement;
     return s.selectedIndex > 0 ? clean(s.options[s.selectedIndex].text) : "";

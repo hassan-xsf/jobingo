@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { useExtension } from "@/components/extension";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ActionForm, SubmitButton } from "@/components/ui/action-form";
@@ -8,6 +9,8 @@ import { deleteApplication } from "@/app/actions/applications";
 
 export interface DetailProps {
   id: number;
+  jobId: number | null;
+  status: string;
   title: string;
   error: string | null;
   url: string | null;
@@ -16,15 +19,23 @@ export interface DetailProps {
 }
 
 /** "Details" button + dialog: filled fields (with where each value came from) and the screenshot. */
-export function ApplicationDetail({ id, title, error, url, hasScreenshot, fields }: DetailProps) {
+export function ApplicationDetail({ id, jobId, status, title, error, url, hasScreenshot, fields }: DetailProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const ext = useExtension();
+  // A skipped or failed attempt is finished in the extension: open the form and let it fill what it can.
+  const retry = (status === "skipped" || status === "failed") && url && jobId && ext.status === "connected";
   return (
     <>
+      {retry ? (
+        <Button size="xs" variant="secondary" onClick={() => ext.apply(jobId, url)} title="Opens the form in a new tab and fills it. You review and click Submit.">
+          Open &amp; fill
+        </Button>
+      ) : null}
       <Button size="xs" variant="ghost" onClick={() => ref.current?.showModal()}>
         Details
       </Button>
       <Dialog ref={ref} title={title} description={url ? <a href={url} target="_blank" rel="noreferrer" className="break-all hover:text-fg">{url}</a> : null} className="w-[min(900px,calc(100vw-2rem))]">
-        <div className="max-h-[70vh] space-y-4 overflow-y-auto">
+        <div className="max-h-[70vh] space-y-4 overflow-y-auto text-left">
           {error ? <p className="rounded-md border border-tone-red/30 bg-tone-red/10 px-3 py-2 text-xs text-tone-red">{error}</p> : null}
           {fields.length ? (
             <table className="w-full text-xs">

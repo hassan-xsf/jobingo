@@ -322,6 +322,8 @@ try {
     assert.match(await h.inputValue("#cover"), /^Dear QA Fixture Co team/, "tailored cover letter in the text box");
     assert.match(await h.locator("#clfile").evaluate((e: HTMLInputElement) => e.files?.[0]?.name ?? ""), /^Cover letter - QA Fixture Co\.txt$/, "and as a file");
     assert.equal(await h.locator("#consent").isChecked(), false, "consent never ticked for you");
+    assert.equal(await h.locator("#rg [aria-checked=true]").textContent(), "No", "role=radio buttons are a radio group (US-only user, Canada question)");
+    assert.equal(await h.locator("#pressed [aria-pressed=true]").count(), 1, "aria-pressed Yes/No buttons answered");
     assert.equal(await h.locator("#consent").evaluate((e) => (e.closest("label") as HTMLElement).dataset.jobingo), "missing", "required consent marked amber");
     console.log(`hard fixture (US profile): ${await h.locator("#jobingo-widget-host #m").textContent()}`);
     await h.close();

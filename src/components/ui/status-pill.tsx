@@ -24,7 +24,7 @@ export function StatusPill({ status, className }: { status: string; className?: 
 
 export function DryRunBadge({ className }: { className?: string }) {
   return (
-    <span title="Dry run: nothing was actually sent" className={cn("inline-flex h-4 items-center rounded border border-tone-amber/30 bg-tone-amber/10 px-1 font-mono text-[10px] font-medium uppercase tracking-wider text-tone-amber", className)}>
+    <span title="Dry run: nothing was actually sent" className={cn("inline-flex h-4 shrink-0 items-center whitespace-nowrap rounded border border-tone-amber/30 bg-tone-amber/10 px-1 font-mono text-[10px] font-medium uppercase tracking-wider text-tone-amber", className)}>
       Dry run
     </span>
   );

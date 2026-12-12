@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { pruneScreenshots } from "@/lib/apply/screenshots";
 import { env } from "@/lib/env";
 import { jobKey, samePlace } from "@/lib/sources/normalize";
 import type { JobDef } from "./run-job";
@@ -69,7 +70,8 @@ export async function prune(days = env.PRUNE_JOB_DAYS) {
   const cache = await db.execute(sql`delete from fetch_cache where "expiresAt" < now()`);
   const ai = await db.execute(sql`delete from ai_cache where "createdAt" < now() - interval '30 days'`);
   const runs = await db.execute(sql`delete from job_runs where "startedAt" < now() - interval '30 days' and status <> 'running'`);
-  return { merged, jobs: jobs.count ?? 0, cache: cache.count ?? 0, ai: ai.count ?? 0, runs: runs.count ?? 0 };
+  const screenshots = await pruneScreenshots();
+  return { merged, jobs: jobs.count ?? 0, cache: cache.count ?? 0, ai: ai.count ?? 0, runs: runs.count ?? 0, screenshots };
 }
 
 export const pruneJob: JobDef = {
@@ -78,6 +80,6 @@ export const pruneJob: JobDef = {
   schedule: "30 3 * * *",
   async run() {
     const r = await prune();
-    return { processed: r.jobs, succeeded: r.jobs, failed: 0, message: `merged ${r.merged} duplicate job(s), deleted ${r.jobs} old job(s), ${r.cache} cache row(s), ${r.ai} AI cache row(s), ${r.runs} run log(s)` };
+    return { processed: r.jobs, succeeded: r.jobs, failed: 0, message: `merged ${r.merged} duplicate job(s), deleted ${r.jobs} old job(s), ${r.cache} cache row(s), ${r.ai} AI cache row(s), ${r.runs} run log(s), ${r.screenshots} orphaned screenshot(s)` };
   },
 };

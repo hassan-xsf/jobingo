@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { requireUserId } from "@/lib/current-user";
+import { removeScreenshots } from "@/lib/apply/screenshots";
 import { linkUserJobs, upsertJobs } from "@/lib/sources/store";
 import { fail, ok, toFailure, zodMessage, type ActionResult } from "./result";
 
@@ -41,7 +42,11 @@ export async function deleteApplication(_: ActionResult | null, fd: FormData): P
     const userId = await requireUserId();
     const id = Number(fd.get("id"));
     if (!Number.isInteger(id) || id <= 0) return fail("Bad id");
-    await db.delete(schema.applications).where(and(eq(schema.applications.id, id), eq(schema.applications.userId, userId)));
+    const gone = await db
+      .delete(schema.applications)
+      .where(and(eq(schema.applications.id, id), eq(schema.applications.userId, userId)))
+      .returning({ screenshot: schema.applications.screenshot });
+    await removeScreenshots(gone.map((g) => g.screenshot));
     revalidatePath("/applications");
     return ok("Deleted");
   } catch (err) {

@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { Send } from "lucide-react";
 import { db, schema } from "@/db";
 import { requireUserId } from "@/lib/current-user";
@@ -28,7 +28,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
   const where: SQL[] = [eq(a.userId, userId)];
   if (method !== "all") where.push(eq(a.method, method));
 
-  const [funnelRows, byMethod, rows, [{ total }], apply] = await Promise.all([
+  const [funnelRows, byMethod, rows, [{ total }], apply, [{ needsYou }]] = await Promise.all([
     db
       .select({ status: schema.userJobs.status, n: count() })
       .from(schema.userJobs)
@@ -38,6 +38,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
     db
       .select({
         id: a.id,
+        jobId: a.jobId,
         method: a.method,
         status: a.status,
         url: a.url,
@@ -57,6 +58,17 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
       .offset((page - 1) * PAGE_SIZE),
     db.select({ total: count() }).from(a).where(and(...where)),
     getSetting(userId, "apply"),
+    // Skipped or failed attempts, minus jobs applied to since (by any method).
+    db
+      .select({ needsYou: count() })
+      .from(a)
+      .where(
+        and(
+          eq(a.userId, userId),
+          inArray(a.status, ["skipped", "failed"]),
+          sql`(${a.jobId} is null or not exists (select 1 from ${schema.applications} s where s."userId" = ${userId} and s."jobId" = ${a.jobId} and s.status = 'submitted' and not s."dryRun"))`,
+        ),
+      ),
   ]);
 
   const f = Object.fromEntries(funnelRows.map((r) => [r.status, r.n])) as Record<string, number>;
@@ -87,7 +99,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
         <StatCard label="Offers" value={offers} sub={`${formatPercent(offers, interviews)} of interviews`} tone="green" />
         <StatCard
           label="Needs you"
-          value={byMethod.filter((r) => r.status === "skipped" || r.status === "failed").reduce((s, r) => s + r.n, 0)}
+          value={needsYou}
           sub="skipped or failed: finish via the extension"
           tone="amber"
         />
@@ -140,7 +152,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
                         </td>
                         <td className="px-2 py-2 text-muted">{humanize(r.method)}</td>
                         <td className="px-2 py-2">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <StatusPill status={r.status} />
                             {r.dryRun ? <DryRunBadge /> : null}
                           </div>
@@ -149,8 +161,8 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
                           <RelativeTime value={r.createdAt} />
                         </td>
                         <td className="max-w-[22rem] px-2 py-2 text-xs text-tone-red">{r.error ? <span className="line-clamp-2">{r.error}</span> : null}</td>
-                        <td className="px-4 py-2 text-right">
-                          <ApplicationDetail id={r.id} title={title} error={r.error} url={r.url} hasScreenshot={!!r.screenshot} fields={r.fields} />
+                        <td className="whitespace-nowrap px-4 py-2 text-right">
+                          <ApplicationDetail id={r.id} jobId={r.jobId} status={r.status} title={title} error={r.error} url={r.url} hasScreenshot={!!r.screenshot} fields={r.fields} />
                         </td>
                       </tr>
                     );

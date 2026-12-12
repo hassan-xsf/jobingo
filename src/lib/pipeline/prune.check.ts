@@ -20,7 +20,22 @@ try {
     { userId: user.id, jobId: gone.id, status: "new" },
     { userId: user.id, jobId: saved.id, status: "saved" },
   ]);
+  // Screenshots: an old file no application points at is deleted (deleted user / application); a used or fresh one stays.
+  const { mkdir, writeFile, utimes } = await import("node:fs/promises");
+  const { existsSync } = await import("node:fs");
+  await mkdir("screenshots", { recursive: true });
+  const shot = (n: string) => `screenshots/apply-test-prune-${Date.now()}-${n}.png`;
+  const [orphan, usedShot, fresh] = [shot("orphan"), shot("used"), shot("fresh")];
+  for (const f of [orphan, usedShot, fresh]) await writeFile(f, "x");
+  const hourAgo = new Date(Date.now() - 2 * 3_600_000);
+  for (const f of [orphan, usedShot]) await utimes(f, hourAgo, hourAgo);
+  await db.insert(schema.applications).values({ userId: user.id, method: "auto", status: "filled", screenshot: usedShot });
   const r = await prune(3000);
+  assert.ok(!existsSync(orphan), "orphaned screenshot deleted");
+  assert.ok(existsSync(usedShot) && existsSync(fresh), "used and fresh screenshots kept");
+  const { removeScreenshots } = await import("@/lib/apply/screenshots");
+  await removeScreenshots([usedShot, fresh, "../package.json"]);
+  assert.ok(!existsSync(usedShot) && existsSync("package.json"), "deleting an application removes its file, never one outside ./screenshots");
   assert.ok(r.jobs >= 1, JSON.stringify(r));
   const left = (await db.select({ id: schema.jobs.id }).from(schema.jobs).where(like(schema.jobs.company, CO))).map((x) => x.id).sort();
   assert.deepEqual(left, [saved.id, seen.id].sort(), "old unseen job deleted; saved and recently-seen kept");
